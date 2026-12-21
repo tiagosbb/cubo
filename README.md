@@ -1,3 +1,40 @@
 # Cubo Analytics
 
-Sistema de orçamento empresarial (SaaS). Módulo em desenvolvimento: Orçamento.
+Sistema de orçamento empresarial (SaaS). Este repositório tem o protótipo funcional do MVP do módulo de Orçamento.
+
+## O que já funciona
+
+- Conta por e-mail e senha, com uma organização por usuário e dados separados por organização.
+- **Abertura de projeto**: entidade, CNPJ (numérico e alfanumérico), CNAE, endereço pelo CEP, data-base e ano orçado. Ao salvar, grava os 120 meses do IPCA (Banco Central, série 433).
+- **Importação** de Excel (.xlsx) e CSV: plano de contas, centros de custo e unidades de negócio. Reconhece as colunas, valida, mostra os erros e só então grava. Cada carga é uma versão da estrutura e pode ser desfeita.
+
+## Stack
+
+Next.js (App Router) e TypeScript na Vercel, região São Paulo (`gru1`); PostgreSQL e login no Supabase.
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `src/lib/dominio` | Regras do projeto, CNPJ, IPCA e valores em reais |
+| `src/lib/importacao` | Leitura de arquivos, mapeamento de colunas, validação e modelos |
+| `src/app`, `src/componentes` | Telas e rotas |
+| `supabase/migrations` | Tabelas, segurança por linha (RLS) e funções de gravação |
+| `src/dados` | Lista de subclasses da CNAE do IBGE (`npm run cnae` atualiza) |
+
+Convenções: valores são gravados cheios, em reais, com saldo devedor positivo e credor negativo. O navegador e a API só leem as tabelas; toda gravação passa por funções do banco que conferem o perfil do usuário.
+
+## Colocar no ar
+
+1. No [Supabase](https://supabase.com/dashboard), crie um projeto na região **South America (São Paulo)**.
+2. Em **SQL Editor**, execute os arquivos de `supabase/migrations`, em ordem.
+3. Na [Vercel](https://vercel.com/new), importe este repositório e preencha as variáveis de `.env.example`.
+4. No Supabase, em **Authentication > URL Configuration**, informe o endereço da Vercel em *Site URL* e acrescente `https://SEU-ENDERECO/auth/confirmar` em *Redirect URLs*.
+
+## Desenvolver
+
+```bash
+npm install
+cp .env.example .env.local   # preencha com os dados do Supabase
+npm run dev
+npm test                     # regras de domínio e importação
+npm run tipos                # verificação de tipos
+```
