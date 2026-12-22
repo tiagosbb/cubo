@@ -213,7 +213,7 @@ export function Assistente({ projeto, cadastro, versaoVigente }: Props) {
             </>
           )}
           <p className="dica">
-            {versaoVigente ? `Esta carga substitui a versão ${versaoVigente} inteira, não só as linhas do arquivo. ` : ''}
+            {!versaoVigente ? '' : cadastro === 'realizado' ? 'Os meses que estão no arquivo substituem os já importados; os outros meses ficam. ' : `Esta carga substitui a versão ${versaoVigente} inteira, não só as linhas do arquivo. `}
             A carga fica no histórico e pode ser desfeita enquanto o orçamento não estiver congelado.
           </p>
           <div className="entre">

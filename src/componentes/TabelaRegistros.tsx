@@ -17,6 +17,15 @@ export function saldo(v: string | number | null) {
 
 type Coluna = { titulo: string; num?: boolean; valor: (r: Registro) => React.ReactNode }
 
+const SALDOS = [
+  { titulo: 'Conta', valor: (s: Saldo) => <span className="mono">{s.conta}</span> },
+  { titulo: 'Centro de custo', valor: (s: Saldo) => <span className="mono">{s.centro}</span> },
+  { titulo: 'Mês', valor: (s: Saldo) => formatarData(s.mes).slice(3) },
+  { titulo: 'Unidade', valor: (s: Saldo) => s.unidade ?? '—' },
+  { titulo: 'Empresa', valor: (s: Saldo) => s.empresa ?? '—' },
+  { titulo: 'Valor (R$)', num: true, valor: (s: Saldo) => saldo(s.valor) },
+] as Coluna[]
+
 const COLUNAS: Record<Cadastro, Coluna[]> = {
   contas: ([
     { titulo: 'Conta', valor: (c: Conta) => <span className="mono">{c.codigo}</span> },
@@ -44,14 +53,8 @@ const COLUNAS: Record<Cadastro, Coluna[]> = {
     { titulo: 'Critério', valor: (u: Unidade) => nome(u.criterio_rateio) },
     { titulo: 'Responsável', valor: (u: Unidade) => u.responsavel ?? '—' },
   ]) as Coluna[],
-  saldos: ([
-    { titulo: 'Conta', valor: (s: Saldo) => <span className="mono">{s.conta}</span> },
-    { titulo: 'Centro de custo', valor: (s: Saldo) => <span className="mono">{s.centro}</span> },
-    { titulo: 'Mês', valor: (s: Saldo) => formatarData(s.mes).slice(3) },
-    { titulo: 'Unidade', valor: (s: Saldo) => s.unidade ?? '—' },
-    { titulo: 'Empresa', valor: (s: Saldo) => s.empresa ?? '—' },
-    { titulo: 'Valor (R$)', num: true, valor: (s: Saldo) => saldo(s.valor) },
-  ]) as Coluna[],
+  saldos: SALDOS,
+  realizado: SALDOS,
 }
 
 export function TabelaRegistros({ cadastro, registros }: { cadastro: Cadastro; registros: Registro[] }) {

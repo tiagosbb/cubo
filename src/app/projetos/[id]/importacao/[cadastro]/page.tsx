@@ -27,13 +27,14 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
   const finalidades = new Map<string, string>()
   if (vigente) {
     const sb = await criarCliente()
-    const ordem = cadastro === 'saldos' ? ['conta', 'centro', 'mes'] : ['codigo']
+    const mensal = cadastro === 'saldos' || cadastro === 'realizado'
+    const ordem = mensal ? ['conta', 'centro', 'mes'] : ['codigo']
     const consulta = sb.from(TABELAS[cadastro]).select('*').eq('importacao_id', vigente.id).limit(LINHAS_VISIVEIS)
     const { data, error } = await ordem.reduce((q, coluna) => q.order(coluna), consulta)
     if (error) throw new Error(error.message)
     registros = data
     const centros = vigentes.find(([c]) => c === 'centros')?.[1]
-    if (cadastro === 'saldos') {
+    if (mensal) {
       resumo = await resumoSaldos(vigente.id)
       if (centros)
         for (const c of await lerTudo<{ codigo: string; finalidade: string }>((de, ate) =>
@@ -70,7 +71,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
           ))}
         </nav>
         <div className="principal pilha">
-          {podeEditar && !projeto.versoes.some((v) => v.status === 'congelada') && (
+          {podeEditar && (cadastro === 'realizado' || !projeto.versoes.some((v) => v.status === 'congelada')) && (
             <Assistente key={cadastro} projeto={id} cadastro={cadastro} versaoVigente={vigente?.versao ?? null} />
           )}
           {resumo.length > 0 && (

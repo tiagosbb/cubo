@@ -41,10 +41,12 @@ export type Contexto = {
   /** Data-base (aaaa-mm-dd) e mês inicial do exercício do projeto. */
   dataBase: string
   inicioExercicio: number
+  /** Primeiro mês do exercício orçado, para o realizado. */
+  inicioOrcamento: string
 }
 
 export const CONTEXTO_VAZIO: Contexto = {
-  centros: null, usuarios: [], centrosEmUso: [], contas: null, unidades: null, comSaldo: [], dataBase: '', inicioExercicio: 1,
+  centros: null, usuarios: [], centrosEmUso: [], contas: null, unidades: null, comSaldo: [], dataBase: '', inicioExercicio: 1, inicioOrcamento: '',
 }
 
 export type Resultado = { total: number; registros: Registro[]; ocorrencias: Ocorrencia[]; erros: number; avisos: number }
@@ -67,7 +69,7 @@ export function validar(cadastro: Cadastro, linhas: Linha[], mapa: Mapeamento, c
     const codigo = get('codigo').texto
     if (problema) {
       oc.push({ tipo: 'erro', linha: l.n, ...problema })
-    } else if (cadastro === 'saldos') {
+    } else if (cadastro === 'saldos' || cadastro === 'realizado') {
       brutos.push({ n: l.n, get })
     } else if (vistos.has(codigo)) {
       oc.push({ tipo: 'erro', linha: l.n, valor: codigo, problema: `Código duplicado: já aparece na linha ${vistos.get(codigo)}` })
@@ -77,7 +79,7 @@ export function validar(cadastro: Cadastro, linhas: Linha[], mapa: Mapeamento, c
     }
   }
 
-  const validadores = { contas: validarContas, centros: validarCentros, unidades: validarUnidades, saldos: validarSaldos }
+  const validadores = { contas: validarContas, centros: validarCentros, unidades: validarUnidades, saldos: validarSaldos, realizado: validarRealizado }
   const registros = validadores[cadastro](brutos, ctx, oc)
 
   oc.sort((a, b) => Number(a.tipo === 'aviso') - Number(b.tipo === 'aviso') || (a.linha ?? 0) - (b.linha ?? 0))
@@ -382,14 +384,14 @@ export function lerMes(texto: string, inicio: string): string | null {
 
 type LeituraSinal = { nome: string; valor: (l: { v: ValorLido; conta: ContaVigente }) => bigint }
 
-function validarSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[] {
+type SaldoMensal = Omit<Saldo, 'linha' | 'conta' | 'valor'> & { n: number; conta: ContaVigente; v: ValorLido }
+
+/** Confere cada linha com a estrutura vigente. `inicio` dá o ano aos meses informados só com o número. */
+function lerSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[], inicio: string, foraDoPeriodo: (mes: string) => string | null): SaldoMensal[] {
   const contas = new Map((ctx.contas ?? []).map((c) => [c.codigo, c]))
   const centros = new Set(ctx.centros ?? [])
   const unidades = new Set(ctx.unidades ?? [])
-  const inicio = inicioDoExercicio(ctx.dataBase, ctx.inicioExercicio)
-  const fim = `${ctx.dataBase.slice(0, 7)}-01`
-
-  const lidos = brutos.flatMap((b) => {
+  return brutos.flatMap((b) => {
     const erro = (valor: string, problema: string) => {
       oc.push({ tipo: 'erro', linha: b.n, valor, problema })
       return []
@@ -405,12 +407,50 @@ function validarSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[
     if (unidade && !unidades.has(unidade)) return erro(unidade, 'Unidade de negócio inexistente no cadastro')
     const mes = lerMes(texto('mes'), inicio)
     if (!mes) return erro(texto('mes'), 'Mês não reconhecido. Use, por exemplo, 01/2026')
-    if (mes > fim) return erro(texto('mes'), 'Mês depois da data-base do projeto')
+    const fora = foraDoPeriodo(mes)
+    if (fora) return erro(texto('mes'), fora)
     const celula = b.get('valor')
     const v = lerValor(celula.numero ?? celula.texto)
     if (!v) return erro(celula.texto, 'Valor não é um número válido')
     return [{ n: b.n, conta, centro: texto('centro'), mes, empresa: ouNulo(b.get('empresa')), unidade, v }]
   })
+}
+
+/** Soma as linhas com a mesma chave e aplica o sinal escolhido. */
+function consolidar(lidos: SaldoMensal[], valor: LeituraSinal['valor'], oc: Ocorrencia[]): Saldo[] {
+  const unicos = new Map<string, { saldo: Omit<Saldo, 'valor'>; centavos: bigint }>()
+  for (const l of lidos) {
+    const chave = JSON.stringify([l.conta.codigo, l.centro, l.mes, l.empresa, l.unidade])
+    const igual = unicos.get(chave)
+    if (igual) igual.centavos += valor(l)
+    else unicos.set(chave, { saldo: { linha: l.n, conta: l.conta.codigo, centro: l.centro, mes: l.mes, empresa: l.empresa, unidade: l.unidade }, centavos: valor(l) })
+  }
+  if (unicos.size < lidos.length)
+    oc.push({ tipo: 'aviso', linha: null, valor: `${lidos.length - unicos.size} linhas`, problema: 'Repetem conta, centro e mês de outra linha: os valores foram somados' })
+  return [...unicos.values()].map(({ saldo, centavos }) => ({ ...saldo, valor: centavosParaDecimal(centavos) }))
+}
+
+const comoVeio: LeituraSinal = { nome: '', valor: (l) => (l.v.sinal === 'C' ? -l.v.centavos : l.v.centavos) }
+
+function validarRealizado(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[] {
+  const inicio = ctx.inicioOrcamento
+  const [ano, mes] = inicio.split('-').map(Number)
+  const fim = new Date(Date.UTC(ano, mes + 10, 1)).toISOString().slice(0, 10)
+  const nome = (d: string) => `${d.slice(5, 7)}/${d.slice(0, 4)}`
+  const lidos = lerSaldos(brutos, ctx, oc, inicio, (m) => (m < inicio || m > fim ? `Mês fora do exercício orçado (${nome(inicio)} a ${nome(fim)})` : null))
+  if (lidos.length === 0) return []
+  // Sem balancete para conferir, o sinal sai das contas de custo e despesa: a maioria deve ser devedora.
+  const gastos = lidos.filter((l) => (l.conta.grupo ?? 'despesa') === 'despesa' || l.conta.grupo === 'custo')
+  const trocar = !lidos.some((l) => l.v.sinal) && gastos.filter((l) => l.v.centavos < 0n).length * 2 > gastos.length
+  if (trocar) oc.push({ tipo: 'aviso', linha: null, valor: 'Sinal', problema: 'A maioria dos custos e despesas veio negativa: o sinal foi trocado, e gastos passaram a positivo' })
+  return consolidar(lidos, trocar ? (l) => -l.v.centavos : comoVeio.valor, oc)
+}
+
+function validarSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[] {
+  const contas = new Map((ctx.contas ?? []).map((c) => [c.codigo, c]))
+  const inicio = inicioDoExercicio(ctx.dataBase, ctx.inicioExercicio)
+  const fim = `${ctx.dataBase.slice(0, 7)}-01`
+  const lidos = lerSaldos(brutos, ctx, oc, inicio, (m) => (m > fim ? 'Mês depois da data-base do projeto' : null))
   if (lidos.length === 0) return []
   const geral = (valor: string, problema: string) => oc.push({ tipo: 'aviso', linha: null, valor, problema })
 
@@ -423,7 +463,6 @@ function validarSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[
     const batem = [...somas].filter(([c, s]) => s !== 0n && s === balancete(contas.get(c)!)).length
     return { leitura, somas, batem }
   }
-  const comoVeio: LeituraSinal = { nome: '', valor: (l) => (l.v.sinal === 'C' ? -l.v.centavos : l.v.centavos) }
   const leituras: LeituraSinal[] = lidos.some((l) => l.v.sinal)
     ? [comoVeio]
     : [
@@ -434,15 +473,7 @@ function validarSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[
   const { leitura, somas } = leituras.map(somar).reduce((a, b) => (b.batem > a.batem ? b : a))
   if (leitura.nome) geral('Sinal', leitura.nome)
 
-  const unicos = new Map<string, { saldo: Omit<Saldo, 'valor'>; centavos: bigint }>()
-  for (const l of lidos) {
-    const chave = JSON.stringify([l.conta.codigo, l.centro, l.mes, l.empresa, l.unidade])
-    const igual = unicos.get(chave)
-    if (igual) igual.centavos += leitura.valor(l)
-    else unicos.set(chave, { saldo: { linha: l.n, conta: l.conta.codigo, centro: l.centro, mes: l.mes, empresa: l.empresa, unidade: l.unidade }, centavos: leitura.valor(l) })
-  }
-  if (unicos.size < lidos.length)
-    geral(`${lidos.length - unicos.size} linhas`, 'Repetem conta, centro e mês de outra linha: os valores foram somados')
+  const saldos = consolidar(lidos, leitura.valor, oc)
 
   if (doExercicio.length > 0) {
     for (const [codigo, soma] of somas) {
@@ -458,5 +489,5 @@ function validarSaldos(brutos: Bruto[], ctx: Contexto, oc: Ocorrencia[]): Saldo[
       if (!meses.has(`${a}-${String(m).padStart(2, '0')}-01`)) ausentes.push(`${String(m).padStart(2, '0')}/${a}`)
     if (ausentes.length) geral(`${ausentes.length} meses`, `Do exercício até a data-base, sem nenhum saldo: ${ausentes.join(', ')}`)
   } else geral('—', 'Nenhum mês do exercício da data-base no arquivo: não foi possível conferir com o balancete')
-  return [...unicos.values()].map(({ saldo, centavos }) => ({ ...saldo, valor: centavosParaDecimal(centavos) }))
+  return saldos
 }

@@ -1,4 +1,7 @@
-export type Cadastro = 'contas' | 'centros' | 'unidades' | 'saldos'
+export type Cadastro = 'contas' | 'centros' | 'unidades' | 'saldos' | 'realizado'
+
+/** Cadastros que formam a estrutura do projeto; o realizado chega depois, mês a mês. */
+export const ESTRUTURA: Cadastro[] = ['contas', 'centros', 'unidades', 'saldos']
 
 export type Campo = {
   chave: string
@@ -133,10 +136,35 @@ export const CADASTROS: Record<Cadastro, DefCadastro> = {
         exemplos: ['', '', ''] },
     ],
   },
+  realizado: {
+    titulo: 'Realizado do ano orçado',
+    singular: 'valor realizado',
+    plural: 'valores realizados',
+    campos: [
+      { chave: 'conta', rotulo: 'Conta', obrigatorio: true, codigo: true, ajuda: 'Código da conta analítica, como no plano de contas.',
+        sinonimos: ['conta', 'conta contabil', 'codigo da conta', 'cod conta', 'codigo conta', 'nr conta', 'numero da conta', 'classificacao contabil'],
+        exemplos: ['3.1.001', '3.1.001', '3.1.001'] },
+      { chave: 'centro', rotulo: 'Centro de custo', obrigatorio: true, codigo: true, ajuda: 'Código do centro de custo, como no cadastro.',
+        sinonimos: ['centro de custo', 'c custo', 'cc', 'cod cc', 'codigo cc', 'codigo do centro de custo', 'centro custo', 'cod centro de custo'],
+        exemplos: ['4101', '4101', '4100'] },
+      { chave: 'mes', rotulo: 'Mês', obrigatorio: true, ajuda: 'Mês e ano: 01/2027, jan/2027 ou uma data. Só 1 a 12 vale para o exercício orçado.',
+        sinonimos: ['mes', 'periodo', 'competencia', 'mes ano', 'data', 'mes de referencia', 'mes competencia', 'data de lancamento', 'data lancamento'],
+        exemplos: ['01/2027', '02/2027', '01/2027'] },
+      { chave: 'valor', rotulo: 'Valor', obrigatorio: true, ajuda: 'Movimento do mês, não o saldo acumulado. Aceita sinal, parênteses ou D/C.',
+        sinonimos: ['valor', 'saldo', 'movimento', 'valor do mes', 'saldo do mes', 'movimento do mes', 'realizado', 'valor r', 'montante'],
+        exemplos: ['1.520,00', '1.480,55', '310,00'] },
+      { chave: 'empresa', rotulo: 'Empresa', ajuda: 'Empresa do lançamento.',
+        sinonimos: ['empresa', 'filial', 'nome da empresa', 'entidade'],
+        exemplos: ['Alfa Ltda', 'Alfa Ltda', 'Alfa Ltda'] },
+      { chave: 'unidade', rotulo: 'Unidade de negócio', codigo: true, ajuda: 'Código da unidade de negócio, como no cadastro.',
+        sinonimos: ['unidade de negocio', 'unidade', 'cod unidade', 'codigo da unidade'],
+        exemplos: ['', '', ''] },
+    ],
+  },
 }
 
 /** Os saldos têm uma linha por conta, centro e mês, e por isso aceitam arquivos mais longos. */
-export const limiteLinhas = (c: Cadastro) => (c === 'saldos' ? 60_000 : 20_000)
+export const limiteLinhas = (c: Cadastro) => (c === 'saldos' || c === 'realizado' ? 60_000 : 20_000)
 
 export function ehCadastro(v: string): v is Cadastro {
   return Object.hasOwn(CADASTROS, v)

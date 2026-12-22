@@ -1,4 +1,4 @@
--- Elaboração do orçamento por centro de custo e aprovação.
+-- Elaboração do orçamento por centro de custo, aprovação e orçado x realizado.
 
 -- Ciclo ---------------------------------------------------------------------------
 -- Premissas usadas na proposta inicial de uma versão. Ficam gravadas para o cálculo ser reproduzível.
@@ -62,7 +62,8 @@ create table public.orcamento_historico (
   tenant_id uuid not null,
   centro text, -- nulo em eventos da versão inteira
   conta text,
-  evento text not null check (evento in ('proposta', 'valores', 'justificativa', 'submeter', 'devolver', 'aprovar', 'congelar', 'reabrir')),
+  evento text not null check (evento in ('proposta', 'valores', 'justificativa', 'submeter', 'devolver', 'aprovar', 'congelar', 'reabrir',
+    'justificar_desvio', 'aceitar_desvio', 'devolver_desvio')),
   anterior jsonb,
   novo jsonb,
   comentario text check (length(comentario) <= 2000),
@@ -97,9 +98,9 @@ language sql immutable set search_path = '' as $$
   select p_orcado > p_proposta + round(abs(p_proposta) * p_limite / 100, 2)
 $$;
 
--- Bloqueia o centro de custo para alteração e devolve a linha, se o usuário puder preenchê-lo:
+-- Bloqueia o centro de custo para alteração e devolve a linha, se o usuário responder por ele:
 -- controladoria, gestor ou suplente.
-create function private.exigir_centro(p_versao uuid, p_centro text) returns public.orcamento_centros
+create function private.exigir_responsavel(p_versao uuid, p_centro text) returns public.orcamento_centros
 language plpgsql security definer set search_path = '' as $$
 declare v public.orcamento_centros; v_membro public.membros;
 begin
@@ -115,6 +116,14 @@ begin
      and lower(v_membro.email) not in (coalesce(lower(v.gestor), ''), coalesce(lower(v.suplente), '')) then
     raise exception 'Só o gestor, o suplente ou a controladoria podem alterar este centro de custo.' using errcode = 'P0001';
   end if;
+  return v;
+end $$;
+
+-- O mesmo, para mudar valores do orçamento.
+create function private.exigir_centro(p_versao uuid, p_centro text) returns public.orcamento_centros
+language plpgsql security definer set search_path = '' as $$
+declare v public.orcamento_centros := private.exigir_responsavel(p_versao, p_centro);
+begin
   if (select status from public.versoes where id = p_versao) <> 'em_elaboracao' then
     raise exception 'A versão não está em elaboração.' using errcode = 'P0001';
   end if;
@@ -345,12 +354,231 @@ language sql stable security definer set search_path = '' as $$
    order by o.centro
 $$;
 
+-- Realizado e desvios ------------------------------------------------------------------
+-- O realizado usa a tabela de saldos por centro de custo, com os meses do exercício orçado.
+
+alter table public.importacoes drop constraint importacoes_cadastro_check,
+  add constraint importacoes_cadastro_check check (cadastro in ('contas', 'centros', 'unidades', 'saldos', 'realizado'));
+alter table public.mapeamentos drop constraint mapeamentos_cadastro_check,
+  add constraint mapeamentos_cadastro_check check (cadastro in ('contas', 'centros', 'unidades', 'saldos', 'realizado'));
+
+create table public.desvios (
+  versao_id uuid not null,
+  centro text not null,
+  conta text not null,
+  mes date not null check (extract(day from mes) = 1),
+  tenant_id uuid not null,
+  justificativa text not null check (length(justificativa) between 1 and 2000),
+  status text not null default 'enviada' check (status in ('enviada', 'aceita', 'devolvida')),
+  comentario text check (length(comentario) <= 2000),
+  primary key (versao_id, centro, conta, mes),
+  foreign key (versao_id, centro, tenant_id) references public.orcamento_centros (versao_id, centro, tenant_id) on delete cascade
+);
+
+-- O bloqueio da linha serializa cargas simultâneas do mesmo projeto.
+create function private.travar_projeto(p_projeto uuid, p_tenant uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.projetos where id = p_projeto and tenant_id = p_tenant for update;
+  if not found then
+    raise exception 'Projeto não encontrado.' using errcode = 'P0001';
+  end if;
+end $$;
+
+-- Igual à versão anterior, com o realizado, que também entra com a versão congelada.
+create or replace function public.confirmar_importacao(
+  p_projeto uuid, p_cadastro text, p_carga jsonb, p_linhas jsonb, p_mapeamento jsonb default null
+) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_tenant uuid := private.exigir_edicao();
+  v_id uuid;
+  v_versao integer;
+  v_anterior uuid;
+begin
+  if p_cadastro = 'realizado' then
+    perform private.travar_projeto(p_projeto, v_tenant);
+    v_anterior := private.carga_vigente(p_projeto, 'realizado');
+  else
+    perform private.exigir_estrutura_aberta(p_projeto, v_tenant);
+  end if;
+  select coalesce(max(versao), 0) + 1 into v_versao
+    from public.importacoes where projeto_id = p_projeto and cadastro = p_cadastro;
+
+  insert into public.importacoes (projeto_id, tenant_id, cadastro, versao, arquivo, aba, total_linhas,
+    linhas_validas, avisos, erros, ocorrencias, criado_por_email)
+  values (p_projeto, v_tenant, p_cadastro, v_versao, p_carga ->> 'arquivo', p_carga ->> 'aba',
+    (p_carga ->> 'total_linhas')::integer, jsonb_array_length(p_linhas), (p_carga ->> 'avisos')::integer,
+    (p_carga ->> 'erros')::integer, coalesce(p_carga -> 'ocorrencias', '[]'),
+    (select email from public.membros where usuario_id = (select auth.uid())))
+  returning id into v_id;
+
+  if p_cadastro = 'contas' then
+    insert into public.contas
+    select v_id, v_tenant, l.codigo, l.descricao, l.conta_superior, l.nivel, l.analitica, l.natureza, l.grupo,
+           l.linha_gerencial, l.saldo_corrente, l.saldo_comparativo
+      from jsonb_to_recordset(p_linhas) as l(codigo text, descricao text, conta_superior text, nivel smallint,
+        analitica boolean, natureza text, grupo text, linha_gerencial text,
+        saldo_corrente numeric, saldo_comparativo numeric);
+  elsif p_cadastro = 'centros' then
+    insert into public.centros_custo
+    select v_id, v_tenant, l.codigo, l.finalidade, l.papel_rateio, l.gestor, l.suplente, l.centro_superior,
+           l.empresa, l.tipo
+      from jsonb_to_recordset(p_linhas) as l(codigo text, finalidade text, papel_rateio text, gestor text,
+        suplente text, centro_superior text, empresa text, tipo text);
+  elsif p_cadastro in ('saldos', 'realizado') then
+    insert into public.saldos_cc
+    select v_id, v_tenant, l.linha, l.conta, l.centro, l.mes, l.empresa, l.unidade, l.valor
+      from jsonb_to_recordset(p_linhas) as l(linha integer, conta text, centro text, mes date, empresa text,
+        unidade text, valor numeric);
+    -- O realizado chega mês a mês: os meses que não estão no arquivo vêm da carga anterior.
+    insert into public.saldos_cc
+    select v_id, v_tenant, (select max(linha) from public.saldos_cc where importacao_id = v_id) + row_number() over (order by a.linha),
+           a.conta, a.centro, a.mes, a.empresa, a.unidade, a.valor
+      from public.saldos_cc a
+     where a.importacao_id = v_anterior
+       and a.mes not in (select mes from public.saldos_cc where importacao_id = v_id);
+  else
+    insert into public.unidades_negocio
+    select v_id, v_tenant, l.codigo, l.nome, coalesce(l.ccs_diretos, '{}'), coalesce(l.ccs_rateados, '{}'),
+           l.criterio_rateio, l.responsavel, l.segmento
+      from jsonb_to_recordset(p_linhas) as l(codigo text, nome text, ccs_diretos text[], ccs_rateados text[],
+        criterio_rateio text, responsavel text, segmento text);
+  end if;
+
+  if p_mapeamento is not null then
+    insert into public.mapeamentos (tenant_id, cadastro, colunas) values (v_tenant, p_cadastro, p_mapeamento)
+    on conflict (tenant_id, cadastro) do update set colunas = excluded.colunas, atualizado_em = now();
+  end if;
+  return v_versao;
+end $$;
+
+-- Igual à versão anterior, com a mesma exceção para o realizado.
+create or replace function public.desfazer_importacao(p_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_tenant uuid := private.exigir_edicao(); v_imp public.importacoes;
+begin
+  select * into v_imp from public.importacoes where id = p_id and tenant_id = v_tenant;
+  if not found then
+    raise exception 'Carga não encontrada.' using errcode = 'P0001';
+  end if;
+  if v_imp.cadastro = 'realizado' then
+    perform private.travar_projeto(v_imp.projeto_id, v_tenant);
+  else
+    perform private.exigir_estrutura_aberta(v_imp.projeto_id, v_tenant);
+  end if;
+  if p_id is distinct from private.carga_vigente(v_imp.projeto_id, v_imp.cadastro) then
+    raise exception 'Só a carga vigente pode ser desfeita.' using errcode = 'P0001';
+  end if;
+  update public.importacoes set status = 'desfeita', desfeita_em = now(), desfeita_por_email = private.meu_email() where id = p_id;
+end $$;
+
+-- Orçado e realizado por conta e centro, no mês e no acumulado do exercício. Só custos e despesas,
+-- que são as contas orçadas. Devolve vazio para outra organização.
+create function private.comparar(p_versao uuid, p_mes date)
+returns table (centro text, conta text, descricao text, linha text, orcado_mes numeric, realizado_mes numeric, orcado_ano numeric, realizado_ano numeric)
+language sql stable security definer set search_path = '' as $$
+  with ciclo as (
+    select c.*, private.carga_vigente(v.projeto_id, 'realizado') as realizado_id,
+           (extract(year from age(p_mes, c.inicio)) * 12 + extract(month from age(p_mes, c.inicio)))::integer + 1 as n
+      from public.ciclos c join public.versoes v on v.id = c.versao_id
+     where c.versao_id = p_versao and c.tenant_id = (select private.meu_tenant())
+       and p_mes >= c.inicio and p_mes < c.inicio + interval '12 months'
+  ), valores as (
+    select l.centro, l.conta, l.meses[c.n] as om, 0::numeric as rm, (select sum(x) from unnest(l.meses[1:c.n]) x) as oa, 0::numeric as ra
+      from ciclo c join public.orcamento_linhas l on l.versao_id = c.versao_id
+    union all
+    select s.centro, s.conta, 0, case when s.mes = p_mes then s.valor else 0 end, 0, s.valor
+      from ciclo c join public.saldos_cc s on s.importacao_id = c.realizado_id and s.mes between c.inicio and p_mes
+  )
+  select v.centro, v.conta, k.descricao, k.linha_gerencial, sum(v.om), sum(v.rm), sum(v.oa), sum(v.ra)
+    from valores v cross join ciclo c
+    join public.contas k on k.importacao_id = c.contas_id and k.codigo = v.conta
+     and k.analitica and coalesce(k.grupo, 'despesa') in ('custo', 'despesa')
+   group by v.centro, v.conta, k.descricao, k.linha_gerencial
+$$;
+
+create function public.meses_realizados(p_projeto uuid) returns setof date
+language sql stable security definer set search_path = '' as $$
+  select distinct mes from public.saldos_cc
+   where importacao_id = private.carga_vigente(p_projeto, 'realizado') and tenant_id = (select private.meu_tenant()) order by 1
+$$;
+
+-- p_visao: conta, linha, centro ou unidade. A unidade vem do centro de custo direto; os demais ficam sem unidade.
+create function public.orcado_realizado(p_versao uuid, p_mes date, p_visao text, p_centro text default null)
+returns table (chave text, nome text, orcado_mes text, realizado_mes text, orcado_ano text, realizado_ano text)
+language sql stable security definer set search_path = '' as $$
+  select x.chave, max(x.nome), sum(x.orcado_mes)::text, sum(x.realizado_mes)::text, sum(x.orcado_ano)::text, sum(x.realizado_ano)::text
+    from (
+      select case p_visao when 'conta' then c.conta when 'linha' then coalesce(c.linha, '') when 'centro' then c.centro else coalesce(u.codigo, '') end as chave,
+             case p_visao when 'conta' then c.descricao when 'linha' then c.linha when 'centro' then o.finalidade else u.nome end as nome,
+             c.orcado_mes, c.realizado_mes, c.orcado_ano, c.realizado_ano
+        from private.comparar(p_versao, p_mes) c
+        left join public.orcamento_centros o on o.versao_id = p_versao and o.centro = c.centro
+        left join public.unidades_negocio u on p_visao = 'unidade' and c.centro = any (u.ccs_diretos)
+         and u.importacao_id = private.carga_vigente((select projeto_id from public.versoes where id = p_versao), 'unidades')
+       where p_centro is null or c.centro = p_centro
+    ) x
+   group by x.chave
+   having sum(abs(x.orcado_ano)) + sum(abs(x.realizado_ano)) <> 0
+   order by x.chave = '', x.chave
+$$;
+
+-- Contas que gastaram no mês mais que o orçado, além do limite do ciclo, das maiores para as menores.
+create function public.listar_desvios(p_versao uuid, p_mes date)
+returns table (centro text, finalidade text, gestor text, suplente text, conta text, descricao text, orcado text, realizado text,
+  justificativa text, status text, comentario text)
+language sql stable security definer set search_path = '' as $$
+  select c.centro, o.finalidade, o.gestor, o.suplente, c.conta, c.descricao, c.orcado_mes::text, c.realizado_mes::text,
+         d.justificativa, coalesce(d.status, 'pendente'), d.comentario
+    from private.comparar(p_versao, p_mes) c
+    join public.ciclos k on k.versao_id = p_versao
+    join public.orcamento_centros o on o.versao_id = p_versao and o.centro = c.centro
+    left join public.desvios d on d.versao_id = p_versao and d.centro = c.centro and d.conta = c.conta and d.mes = p_mes
+   where private.excede(c.realizado_mes, c.orcado_mes, k.limite_variacao)
+   order by c.realizado_mes - c.orcado_mes desc, c.centro, c.conta
+$$;
+
+create function public.justificar_desvio(p_versao uuid, p_centro text, p_conta text, p_mes date, p_justificativa text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v public.orcamento_centros := private.exigir_responsavel(p_versao, p_centro); v_texto text := nullif(trim(p_justificativa), '');
+begin
+  if v_texto is null then
+    raise exception 'Escreva a justificativa.' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from public.listar_desvios(p_versao, p_mes) d where d.centro = p_centro and d.conta = p_conta and d.status <> 'aceita') then
+    raise exception 'Este desvio não existe mais ou já foi aceito. Recarregue a página.' using errcode = 'P0001';
+  end if;
+  insert into public.desvios as d (versao_id, centro, conta, mes, tenant_id, justificativa)
+  values (p_versao, p_centro, p_conta, p_mes, v.tenant_id, v_texto)
+  on conflict (versao_id, centro, conta, mes) do update set justificativa = excluded.justificativa, status = 'enviada', comentario = null;
+  insert into public.orcamento_historico (versao_id, tenant_id, centro, conta, evento, novo, comentario, usuario_email)
+  values (p_versao, v.tenant_id, p_centro, p_conta, 'justificar_desvio', to_jsonb(p_mes), v_texto, private.meu_email());
+end $$;
+
+create function public.revisar_desvio(p_versao uuid, p_centro text, p_conta text, p_mes date, p_aceitar boolean, p_comentario text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_tenant uuid := private.exigir_edicao(); v_comentario text := nullif(trim(p_comentario), '');
+begin
+  if not p_aceitar and v_comentario is null then
+    raise exception 'Escreva um comentário para devolver.' using errcode = 'P0001';
+  end if;
+  update public.desvios set status = case when p_aceitar then 'aceita' else 'devolvida' end, comentario = v_comentario
+   where versao_id = p_versao and centro = p_centro and conta = p_conta and mes = p_mes and tenant_id = v_tenant and status = 'enviada';
+  if not found then
+    raise exception 'A justificativa não está aguardando revisão.' using errcode = 'P0001';
+  end if;
+  insert into public.orcamento_historico (versao_id, tenant_id, centro, conta, evento, novo, comentario, usuario_email)
+  values (p_versao, v_tenant, p_centro, p_conta, case when p_aceitar then 'aceitar_desvio' else 'devolver_desvio' end, to_jsonb(p_mes), v_comentario,
+    private.meu_email());
+end $$;
+
 -- Permissões ------------------------------------------------------------------
 
 do $$
 declare t text; f text;
 begin
-  foreach t in array array['ciclos', 'orcamento_centros', 'orcamento_linhas', 'orcamento_historico']
+  foreach t in array array['ciclos', 'orcamento_centros', 'orcamento_linhas', 'orcamento_historico', 'desvios']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
@@ -358,7 +586,9 @@ begin
     execute format('create policy leitura_do_tenant on public.%I for select to authenticated using (tenant_id = (select private.meu_tenant()))', t);
   end loop;
   foreach f in array array['abrir_ciclo(uuid, date, numeric)', 'salvar_orcamento(uuid, text, jsonb)', 'submeter_centro(uuid, text)',
-    'revisar_centro(uuid, text, boolean, text)', 'congelar_versao(uuid, boolean, text)', 'resumo_orcamento(uuid)']
+    'revisar_centro(uuid, text, boolean, text)', 'congelar_versao(uuid, boolean, text)', 'resumo_orcamento(uuid)',
+    'meses_realizados(uuid)', 'orcado_realizado(uuid, date, text, text)', 'listar_desvios(uuid, date)',
+    'justificar_desvio(uuid, text, text, date, text)', 'revisar_desvio(uuid, text, text, date, boolean, text)']
   loop
     execute format('revoke execute on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);

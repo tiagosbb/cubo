@@ -215,3 +215,20 @@ describe('modelos para baixar', () => {
     }
   })
 })
+
+describe('realizado do ano orçado', () => {
+  const ctx: Contexto = {
+    ...ctxVazio, centros: ['10'], dataBase: '2026-11-30', inicioExercicio: 4, inicioOrcamento: '2027-04-01',
+    contas: [{ codigo: '3.1', saldo_corrente: null, natureza: 'devedora', analitica: true, grupo: null }],
+  }
+  it('aceita só os meses do exercício orçado, mesmo depois da data-base', async () => {
+    const r = await importar('realizado', 'Conta;CC;Mês;Valor\n3.1;10;4;10\n3.1;10;3;20\n3.1;10;03/2027;30\n3.1;10;04/2028;40', ctx)
+    expect((r.registros as Saldo[]).map((s) => [s.mes, s.valor])).toEqual([['2027-04-01', '10.00'], ['2028-03-01', '20.00']])
+    expect(problemas(r)).toContain('Mês fora do exercício orçado (04/2027 a 03/2028)')
+  })
+  it('troca o sinal quando a maioria dos gastos vem negativa', async () => {
+    const r = await importar('realizado', 'Conta;CC;Mês;Valor\n3.1;10;4;-10\n3.1;10;5;-20\n3.1;10;6;5', ctx)
+    expect((r.registros as Saldo[]).map((s) => s.valor)).toEqual(['10.00', '20.00', '-5.00'])
+    expect(problemas(r)).toContain('o sinal foi trocado')
+  })
+})

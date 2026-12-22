@@ -24,7 +24,7 @@ const Pedido = z.object({
   salvarMapeamento: z.enum(['sim', 'nao']).default('nao'),
 })
 
-type Projeto = { id: string; data_base: string; inicio_exercicio: number }
+type Projeto = { id: string; data_base: string; inicio_exercicio: number; ano_orcamento: number }
 
 const recusar = (erro: string, status = 422) => Response.json({ erro }, { status })
 
@@ -38,7 +38,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const sessao = await obterSessao()
   if (!sessao?.podeEditar) return recusar('Seu perfil não permite importar estruturas.', 403)
   const sb = await criarCliente()
-  const { data: projeto } = await sb.from('projetos').select('id, data_base, inicio_exercicio').eq('id', id).maybeSingle<Projeto>()
+  const { data: projeto } = await sb.from('projetos').select('id, data_base, inicio_exercicio, ano_orcamento').eq('id', id).maybeSingle<Projeto>()
   if (!projeto) return recusar('Projeto não encontrado.', 404)
 
   const pedido = Pedido.safeParse(Object.fromEntries(await req.formData().catch(() => new FormData())))
@@ -101,9 +101,9 @@ function conferirMapeamento(cadastro: Cadastro, mapa: Mapeamento, colunas: numbe
     throw new ErroImportacao('O mapeamento não corresponde ao arquivo.')
 }
 
-async function contexto({ id, data_base, inicio_exercicio }: Projeto, cadastro: Cadastro): Promise<Contexto> {
+async function contexto({ id, data_base, inicio_exercicio, ano_orcamento }: Projeto, cadastro: Cadastro): Promise<Contexto> {
   const sb = await criarCliente()
-  const ctx: Contexto = { ...CONTEXTO_VAZIO, dataBase: data_base, inicioExercicio: inicio_exercicio }
+  const ctx: Contexto = { ...CONTEXTO_VAZIO, dataBase: data_base, inicioExercicio: inicio_exercicio, inicioOrcamento: `${ano_orcamento}-${String(inicio_exercicio).padStart(2, '0')}-01` }
   /** Lê colunas da carga vigente de outro cadastro; null se ele ainda não foi importado. */
   const vigente = async <T>(c: Cadastro, colunas: string): Promise<T[] | null> => {
     const carga = await cargaVigente(id, c)
@@ -112,7 +112,7 @@ async function contexto({ id, data_base, inicio_exercicio }: Projeto, cadastro: 
   const codigos = async (c: Cadastro) => (await vigente<{ codigo: string }>(c, 'codigo'))?.map((x) => x.codigo) ?? null
 
   if (cadastro === 'unidades') ctx.centros = await codigos('centros')
-  if (cadastro === 'saldos') {
+  if (cadastro === 'saldos' || cadastro === 'realizado') {
     ctx.contas = await vigente<ContaVigente>('contas', 'codigo, analitica, natureza, grupo, saldo_corrente::text')
     ctx.centros = await codigos('centros')
     ctx.unidades = await codigos('unidades')

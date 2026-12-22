@@ -30,13 +30,6 @@ export function Menu({ projetoId }: { projetoId?: string }) {
       {rotulo}
     </Link>
   )
-  const breve = (nome: keyof typeof ICONES, rotulo: string) => (
-    <span className="nav breve">
-      <Icone nome={nome} />
-      {rotulo}
-      <small>em breve</small>
-    </span>
-  )
   return (
     <nav aria-label="Menu principal">
       {item('/', 'painel', 'Projetos', caminho === '/')}
@@ -45,7 +38,7 @@ export function Menu({ projetoId }: { projetoId?: string }) {
       {projetoId && item(`${base}/importacao/contas`, 'importacao', 'Importação', caminho.startsWith(`${base}/importacao`))}
       {projetoId && item(`${base}/elaboracao`, 'elaboracao', 'Elaboração', caminho.startsWith(`${base}/elaboracao`))}
       {projetoId && item(`${base}/aprovacoes`, 'aprovacoes', 'Aprovações', caminho.startsWith(`${base}/aprovacoes`))}
-      {breve('realizado', 'Orçado x realizado')}
+      {projetoId && item(`${base}/realizado`, 'realizado', 'Orçado x realizado', caminho.startsWith(`${base}/realizado`))}
     </nav>
   )
 }

@@ -6,7 +6,7 @@ import { Marca } from '@/componentes/Marca'
 import { cargaVigente, listarEmpresas, obterIpca, obterProjeto } from '@/lib/consultas'
 import { acumulado12Meses, acumuladoPorAno, MESES_IPCA } from '@/lib/dominio/ipca'
 import { formatarData, formatarDataHora, formatarPercentual } from '@/lib/dominio/projeto'
-import { CADASTROS, type Cadastro } from '@/lib/importacao/cadastros'
+import { CADASTROS, ESTRUTURA } from '@/lib/importacao/cadastros'
 import { exigirSessao } from '@/lib/supabase/servidor'
 import { buscarIpcaNovamente } from '../acoes'
 
@@ -23,7 +23,7 @@ export default async function Pagina({ params, searchParams }: Props) {
   const ipca = carga?.data_base === projeto.data_base ? carga : null
   const valores = ipca?.ipca_valores ?? []
   const doze = acumulado12Meses(valores, projeto.data_base)
-  const cadastros = await Promise.all((Object.keys(CADASTROS) as Cadastro[]).map(async (c) => [c, await cargaVigente(id, c)] as const))
+  const cadastros = await Promise.all(ESTRUTURA.map(async (c) => [c, await cargaVigente(id, c)] as const))
   const empresas = projeto.tipo_entidade === 'grupo' ? (await listarEmpresas(id)).length : null
 
   return (

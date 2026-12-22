@@ -20,8 +20,6 @@ button, input, select { font: inherit; }
 .nav { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 8px; color: #cbd5e1; text-decoration: none; }
 a.nav:hover { background: #16204a; color: #fff; }
 .nav.ativo { background: var(--noite-2); color: #fff; font-weight: 600; }
-.nav.breve { color: #8291ab; }
-.nav.breve small { margin-left: auto; font-size: 11px; white-space: nowrap; }
 .nav svg { flex: none; }
 .usuario { margin-top: auto; padding: 16px 8px 0; border-top: 1px solid var(--noite-2); color: #fff; font-size: 13px; overflow-wrap: anywhere; }
 .usuario small { display: block; color: #94a3b8; margin: 2px 0 8px; }
@@ -141,6 +139,11 @@ textarea { font: inherit; }
 .celula[aria-invalid='true'] { border-color: #b91c1c; background: #fef2f2; }
 .celula:disabled { border-color: transparent; background: none; color: var(--tinta); }
 .acima-limite { color: #b91c1c; font-weight: 600; }
+.abaixo { color: #15803d; font-weight: 600; }
+.desvio { padding: 12px 0; border-top: 1px solid var(--linha); }
+.desvio summary { cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.desvio summary .entre { width: 100%; flex-wrap: nowrap; }
+.desvio > p { margin: 10px 0; }
 .fatia { min-height: 36px; padding: 0 14px; }
 .fatia[aria-current] { background: var(--noite); border-color: var(--noite); color: #fff; }
 .historico { list-style: none; margin: 0 !important; padding: 0 !important; display: flex; flex-direction: column; gap: 12px; }
@@ -150,7 +153,6 @@ textarea { font: inherit; }
   .casca { flex-direction: column; }
   .lateral { width: 100%; padding: 12px; }
   .marca { padding-bottom: 8px; }
-  .nav.breve { display: none; }
   .usuario { margin-top: 8px; padding-top: 10px; }
   .topo, main { padding-left: 16px; padding-right: 16px; }
 }

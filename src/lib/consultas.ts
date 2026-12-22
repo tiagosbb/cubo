@@ -23,7 +23,7 @@ export type Carga = {
   desfeita_por_email: string | null; desfeita_em: string | null
 }
 
-export const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio', saldos: 'saldos_cc' } as const
+export const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio', saldos: 'saldos_cc', realizado: 'saldos_cc' } as const
 
 export const obterProjeto = cache(async (id: string): Promise<LinhaProjeto> => {
   if (!z.uuid().safeParse(id).success) notFound()
@@ -110,6 +110,30 @@ export type ResumoCentro = {
 }
 export type EventoOrcamento = {
   id: number; conta: string | null; evento: string; novo: unknown; comentario: string | null; usuario_email: string; criado_em: string
+}
+
+export type Visao = 'conta' | 'linha' | 'centro' | 'unidade'
+type Comparacao = { chave: string; nome: string | null; orcado_mes: string; realizado_mes: string; orcado_ano: string; realizado_ano: string }
+export type Desvio = {
+  centro: string; finalidade: string; gestor: string | null; suplente: string | null; conta: string; descricao: string; orcado: string; realizado: string
+  justificativa: string | null; status: 'pendente' | 'enviada' | 'aceita' | 'devolvida'; comentario: string | null
+}
+
+/** Meses do exercício orçado que já têm realizado, em ordem. */
+export async function mesesRealizados(projeto: string): Promise<string[]> {
+  const { data, error } = await (await criarCliente()).rpc('meses_realizados', { p_projeto: projeto })
+  if (error) throw new Error(error.message)
+  return data as string[]
+}
+
+export async function compararOrcado(versao: string, mes: string, visao: Visao, centro: string | null): Promise<Comparacao[]> {
+  const sb = await criarCliente()
+  return lerTudo<Comparacao>((de, ate) => sb.rpc('orcado_realizado', { p_versao: versao, p_mes: mes, p_visao: visao, p_centro: centro }).range(de, ate).overrideTypes<Comparacao[], { merge: false }>() as never)
+}
+
+export async function listarDesvios(versao: string, mes: string): Promise<Desvio[]> {
+  const sb = await criarCliente()
+  return lerTudo<Desvio>((de, ate) => sb.rpc('listar_desvios', { p_versao: versao, p_mes: mes }).range(de, ate).overrideTypes<Desvio[], { merge: false }>() as never)
 }
 
 export const versaoOriginal = (p: LinhaProjeto) => p.versoes.find((v) => v.tipo === 'original')!
