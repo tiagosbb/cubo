@@ -1,13 +1,13 @@
 'use client'
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { salvarOrcamento, submeterCentro } from '@/app/projetos/[id]/elaboracao/acoes'
 import {
   distribuir, excede, exibir, lerCelula, mesesDoExercicio, METODOS_DISTRIBUICAO, paraDecimal, somar, variacao, type Distribuicao, type Unidade,
 } from '@/lib/dominio/orcamento'
 import { normalizar } from '@/lib/importacao/cadastros'
 import type { LinhaMatriz } from '@/lib/importacao/matriz'
-import { Celula } from './Celula'
+import { Celula, estiloValor } from './Celula'
 import { SeletorContas } from './SeletorContas'
 
 export type LinhaGrade = {
@@ -209,24 +209,22 @@ export function Grade({ projeto, versao, centro, ano, inicio, limite, historico,
       <span className="dica" style={{ margin: 0 }}>Valores em reais, com centavos.{edita && ' Preencha os meses ou só o total do ano, que é distribuído. Dá para copiar um bloco do Excel e colar a partir de uma célula.'}</span>
       <div className="rolagem grade" onPaste={edita ? aoColar : undefined} onKeyDown={edita ? aoTeclar : undefined}>
         <table ref={tabela}>
+          <colgroup><col className="nome" /><col className="ano" />{meses.map((m) => <col key={m} />)}</colgroup>
           <thead>
             <tr>
-              <th scope="col">Conta</th>{historico && <><th scope="col" className="num">Realizado {ano - 1}</th><th scope="col" className="num">Proposta</th></>}
-              <th scope="col" className="num">Orçado {ano}</th>{historico && <th scope="col" className="num">Var.</th>}
+              <th scope="col">Conta</th>
+              <th scope="col" className="num">Orçado {ano}</th>
               {meses.map((m) => <th key={m} scope="col" className="num">{m}</th>)}
-              <th scope="col">{historico ? 'Justificativa' : 'Observação'}</th>
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((l, i) => <LinhaDaGrade key={l.conta} l={l} indice={i} meses={meses} limite={limite} historico={historico} edita={edita} aoEditar={aoEditar} aoJustificar={aoJustificar} />)}
-            {visiveis.length === 0 && <tr><td colSpan={18}>{linhas.length ? 'Nenhuma conta com este filtro.' : edita ? 'Nenhuma conta marcada. Abra "Contas deste centro de custo" e marque as que você usa.' : 'Nenhuma conta preenchida.'}</td></tr>}
+            {visiveis.map((l, i) => <LinhaDaGrade key={l.conta} l={l} indice={i} ano={ano} meses={meses} limite={limite} historico={historico} edita={edita} aoEditar={aoEditar} aoJustificar={aoJustificar} />)}
+            {visiveis.length === 0 && <tr><td colSpan={14}>{linhas.length ? 'Nenhuma conta com este filtro.' : edita ? 'Nenhuma conta marcada. Abra o campo "Contas deste centro de custo" e marque as que você usa.' : 'Nenhuma conta preenchida.'}</td></tr>}
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row">Total do centro</th>{historico && <><td className="num">{exibir(total.realizado, unidade)}</td><td className="num">{exibir(total.proposta, unidade)}</td></>}
-              <td className="num">{exibir(orcado, unidade)}</td>{historico && <td className="num">{variacao(orcado, total.proposta)}</td>}
-              {total.meses.map((v, i) => <td key={i} className="num">{exibir(v, unidade)}</td>)}
-              <td />
+              <th scope="row">Total do centro{historico && <Historico ano={ano} realizado={total.realizado} proposta={total.proposta} orcado={orcado} />}</th>
+              {[orcado, ...total.meses].map((v, i) => <td key={i}><div className="caixa"><span className="total num" style={estiloValor(exibir(v, unidade))}>{exibir(v, unidade)}</span></div></td>)}
             </tr>
           </tfoot>
         </table>
@@ -236,29 +234,53 @@ export function Grade({ projeto, versao, centro, ano, inicio, limite, historico,
   )
 }
 
+type PropsHistorico = { ano: number; realizado: number; proposta: number; orcado: number; acima?: boolean }
+
+/** Referência do ano anterior, embaixo do nome para deixar a largura aos meses. */
+function Historico({ ano, realizado, proposta, orcado, acima }: PropsHistorico) {
+  return (
+    <small>
+      Realizado {ano - 1}: {exibir(realizado, unidade)}<br />Proposta: {exibir(proposta, unidade)} <span className={acima ? 'acima-limite' : undefined}>({variacao(orcado, proposta)})</span>
+    </small>
+  )
+}
+
 type PropsLinha = {
-  l: LinhaGrade; indice: number; meses: string[]; limite: number; historico: boolean; edita: boolean
+  l: LinhaGrade; indice: number; ano: number; meses: string[]; limite: number; historico: boolean; edita: boolean
   aoEditar: (conta: string, coluna: number, valor: number) => void; aoJustificar: (conta: string, texto: string) => void
 }
 
-const LinhaDaGrade = memo(function LinhaDaGrade({ l, indice, meses, limite, historico, edita, aoEditar, aoJustificar }: PropsLinha) {
+const LinhaDaGrade = memo(function LinhaDaGrade({ l, indice, ano, meses, limite, historico, edita, aoEditar, aoJustificar }: PropsLinha) {
   const orcado = somar(l.meses)
   const acima = historico && excede(orcado, l.proposta, limite)
+  const [anotar, setAnotar] = useState(false)
+  const nota = historico ? 'Justificativa' : 'Observação'
+  const abreNota = acima || anotar || l.justificativa !== ''
+  const falta = acima && !l.justificativa.trim() ? 'acima' : ''
   const celula = (coluna: number, valor: number, rotulo: string) => (
     <Celula linha={indice} coluna={coluna} valor={valor} edita={edita && !l.folha} rotulo={`${l.descricao}, ${rotulo}`} aoMudar={(v) => aoEditar(l.conta, coluna, v)} />
   )
   return (
-    <tr className={acima && !l.justificativa.trim() ? 'acima' : undefined}>
-      <th scope="row">{l.descricao}<small><span className="mono">{l.conta}</span>{l.folha && ' · calculada pelo RH/DP'}</small></th>
-      {historico && <><td className="num">{exibir(l.realizado, unidade)}</td><td className="num">{exibir(l.proposta, unidade)}</td></>}
-      <td>{celula(-1, orcado, 'orçado anual')}</td>
-      {historico && <td className={`num${acima ? ' acima-limite' : ''}`}>{variacao(orcado, l.proposta)}</td>}
-      {l.meses.map((v, i) => <td key={i}>{celula(i, v, meses[i])}</td>)}
-      <td style={{ minWidth: 220 }}>
-        {edita && (acima || !historico || l.justificativa) ? (
-          <textarea className="entrada" rows={historico ? 2 : 1} maxLength={2000} placeholder={historico ? 'Explique o aumento' : 'Opcional'} aria-label={`${historico ? 'Justificativa' : 'Observação'} de ${l.descricao}`} value={l.justificativa} onChange={(e) => aoJustificar(l.conta, e.target.value)} />
-        ) : l.justificativa}
-      </td>
-    </tr>
+    <Fragment>
+      <tr className={`${falta}${abreNota ? ' com-nota' : ''}`}>
+        <th scope="row">
+          {l.descricao}
+          <small><span className="mono">{l.conta}</span>{l.folha && ' · calculada pelo RH/DP'}</small>
+          {historico && <Historico ano={ano} realizado={l.realizado} proposta={l.proposta} orcado={orcado} acima={acima} />}
+          {edita && !historico && !abreNota && <button type="button" className="ligacao" aria-label={`Observação de ${l.descricao}`} onClick={() => setAnotar(true)}>+ Observação</button>}
+        </th>
+        <td>{celula(-1, orcado, 'orçado anual')}</td>
+        {l.meses.map((v, i) => <td key={i}>{celula(i, v, meses[i])}</td>)}
+      </tr>
+      {abreNota && (
+        <tr className={falta}>
+          <td colSpan={14} className="nota">
+            {edita
+              ? <textarea className="entrada" rows={1} maxLength={2000} autoFocus={anotar} placeholder={acima ? 'Explique o aumento' : `${nota} (opcional)`} aria-label={`${nota} de ${l.descricao}`} value={l.justificativa} onChange={(e) => aoJustificar(l.conta, e.target.value)} />
+              : <><strong>{nota}:</strong> {l.justificativa}</>}
+          </td>
+        </tr>
+      )}
+    </Fragment>
   )
 })

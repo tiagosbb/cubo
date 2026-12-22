@@ -30,9 +30,9 @@ export function Menu({ projetoId, perfil }: { projetoId?: string; perfil: Perfil
   const controle = perfil !== 'gestor' && perfil !== 'rh'
   const veFolha = perfil === 'administrador' || perfil === 'controladoria' || perfil === 'rh'
   const item = (href: string, nome: keyof typeof ICONES, rotulo: string, ativo: boolean) => (
-    <Link className={`nav${ativo ? ' ativo' : ''}`} href={href} aria-current={ativo ? 'page' : undefined}>
+    <Link className={`nav${ativo ? ' ativo' : ''}`} href={href} aria-current={ativo ? 'page' : undefined} title={rotulo}>
       <Icone nome={nome} />
-      {rotulo}
+      <span>{rotulo}</span>
     </Link>
   )
   return (

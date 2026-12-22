@@ -50,7 +50,7 @@ export function Quadro({ projeto, versao, centro, inicio, linhas: iniciais, carg
       }
     })
   const campo = (l: Linha, mes: number | null, valor: string, nome: string) => (
-    <input className="celula quantidade" inputMode="numeric" disabled={!edita} aria-label={`${l.nome}, ${nome}`} value={valor} placeholder={mes === null ? 'varia' : undefined}
+    <input className="celula" inputMode="numeric" disabled={!edita} aria-label={`${l.nome}, ${nome}`} value={valor} placeholder={mes === null ? 'varia' : undefined}
       onFocus={(e) => e.currentTarget.select()} onChange={(e) => mudar(l.cargo, mes, e.target.value)} />
   )
 
@@ -67,6 +67,7 @@ export function Quadro({ projeto, versao, centro, inicio, linhas: iniciais, carg
       {linhas.length > 0 && (
         <div className="rolagem grade">
           <table>
+            <colgroup><col className="nome" /><col className="ano" />{meses.map((m) => <col key={m} />)}{edita && <col className="tirar" />}</colgroup>
             <thead><tr><th scope="col">Cargo</th><th scope="col" className="num">Todo o ano</th>{meses.map((m) => <th key={m} scope="col" className="num">{m}</th>)}{edita && <th scope="col"><span className="escondido">Ações</span></th>}</tr></thead>
             <tbody>
               {linhas.map((l) => (
@@ -74,7 +75,7 @@ export function Quadro({ projeto, versao, centro, inicio, linhas: iniciais, carg
                   <th scope="row">{l.nome}{l.cargo !== l.nome && <small className="mono">{l.cargo}</small>}</th>
                   <td>{campo(l, null, l.quantidades.every((q) => q === l.quantidades[0]) ? String(l.quantidades[0]) : '', 'todo o ano')}</td>
                   {l.quantidades.map((q, i) => <td key={i}>{campo(l, i, String(q), meses[i])}</td>)}
-                  {edita && <td><button type="button" className="botao" onClick={() => trocar(linhas.filter((x) => x !== l))}>Remover</button></td>}
+                  {edita && <td><button type="button" className="tirar" title="Remover cargo" aria-label={`Remover ${l.nome}`} onClick={() => trocar(linhas.filter((x) => x !== l))}>×</button></td>}
                 </tr>
               ))}
             </tbody>

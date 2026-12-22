@@ -126,15 +126,28 @@ tbody tr:last-child td { border-bottom: 0; }
 .vinculo legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--texto); }
 
 textarea { font: inherit; }
-.grade table { min-width: 1500px; }
-.grade td { padding: 6px 4px; }
-.grade td.num { padding: 6px 10px; }
-.grade th[scope='row'] { left: 0; top: auto; z-index: 1; background: #fff; color: var(--tinta); white-space: normal; min-width: 220px; border-bottom-color: #eef2f7; }
+.grade table { min-width: 1080px; table-layout: fixed; }
+.grade col.nome { width: clamp(200px, 17vw, 330px); }
+.grade col.ano { width: clamp(84px, 6.5vw, 116px); }
+.grade col.tirar { width: 40px; }
+.grade td { padding: 6px 2px; }
+.grade thead .num { padding: 10px 6px; white-space: normal; }
+.grade .caixa { container-type: inline-size; }
+.grade th[scope='row'] { left: 0; top: auto; z-index: 1; background: #fff; color: var(--tinta); white-space: normal; overflow-wrap: anywhere; border-bottom-color: #eef2f7; }
 .grade thead th:first-child, .grade tfoot th { left: 0; z-index: 2; background: #f8fafc; }
 .grade tfoot td, .grade tfoot th[scope='row'] { border-top: 1px solid var(--borda); background: #f8fafc; font-weight: 700; }
 .grade th small { display: block; font-weight: 400; color: var(--suave); }
 .grade tr.acima > * { background: #fef2f2 !important; }
 .celula { width: 104px; padding: 6px 8px; border: 1px solid #bfdbfe; border-radius: 6px; background: #f8fbff; text-align: right; font-variant-numeric: tabular-nums; }
+.grade .celula, .grade .celula.anual { width: 100%; padding: 6px 4px; }
+.grade .celula, .grade .total { font-size: clamp(8px, calc((100cqi - 12px) / var(--letras, 6) / 0.6), 13px); }
+.grade .total { display: block; padding-right: 5px; }
+.grade td.nota { padding: 0 12px 10px; }
+.grade td.nota .entrada { min-height: 36px; padding: 6px 10px; }
+.grade tr.com-nota > * { border-bottom-color: transparent; }
+.grade th .ligacao { font-size: 11px; padding: 4px 0 0; }
+.grade button.tirar { width: 32px; height: 32px; border: 0; border-radius: 6px; background: none; color: #b91c1c; font-size: 18px; cursor: pointer; }
+.grade button.tirar:hover { background: #fef2f2; }
 .celula.anual { width: 120px; font-weight: 700; }
 .celula[aria-invalid='true'] { border-color: #b91c1c; background: #fef2f2; }
 .celula:disabled { border-color: transparent; background: none; color: var(--tinta); }
@@ -148,14 +161,35 @@ textarea { font: inherit; }
 .partida { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .partida legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
 .partida label { display: flex; align-items: flex-start; gap: 10px; }
-.seletor summary { cursor: pointer; font-weight: 600; }
-.seletor .lista { max-height: 320px; overflow-y: auto; margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 16px; }
-.seletor .lista label { display: flex; align-items: center; gap: 10px; min-height: 36px; overflow-wrap: anywhere; }
-.quantidade { width: 64px; }
+.seletor { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.seletor .rotulo { font-size: 13px; font-weight: 600; }
+.campo-contas { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; max-width: 760px; text-align: left; cursor: pointer; background: #fff; }
+.seletor .painel { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; width: 100%; max-width: 760px; padding: 12px; background: #fff; border: 1px solid var(--borda); border-radius: 12px; box-shadow: 0 16px 40px rgb(15 23 42 / 0.18); }
+.seletor .painel .entre > .entrada { flex: 1 1 200px; width: auto; }
+.seletor .lista { max-height: min(440px, 55vh); overflow-y: auto; margin-top: 8px; }
+.seletor .lista label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 8px; border-radius: 6px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 36px; }
+.seletor .lista label:hover { background: #eff6ff; }
+.seletor .lista .mono { flex: none; font-size: 12px; color: var(--suave); }
 .fatia { min-height: 36px; padding: 0 14px; }
 .fatia[aria-current] { background: var(--noite); border-color: var(--noite); color: #fff; }
 .historico { list-style: none; margin: 0 !important; padding: 0 !important; display: flex; flex-direction: column; gap: 12px; }
 .historico small { display: block; font-size: 12px; color: var(--suave); }
+
+/* Preenchimento da matriz: usa a tela inteira e, quando falta largura, recolhe o menu para caber de janeiro a dezembro. */
+main:has(.grade) { max-width: none; }
+@media (min-width: 861px) and (max-width: 1750px) {
+  .casca:has(.grade) .lateral { width: 68px; padding: 20px 10px; }
+  .casca:has(.grade) :is(.marca, .nav) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .casca:has(.grade) .nav { justify-content: center; padding: 0; }
+  .casca:has(.grade) .usuario { padding: 12px 0 0; font-size: 0; text-align: center; }
+  .casca:has(.grade) .usuario small { display: none; }
+  .casca:has(.grade) .usuario button { font-size: 12px; }
+  main:has(.grade) { padding-left: 20px; padding-right: 20px; }
+}
+/* Com tudo na largura, a rolagem é a da página, e o cabeçalho dos meses acompanha. */
+@media (min-width: 1240px) {
+  .grade { overflow: clip; }
+}
 
 @media (max-width: 860px) {
   .casca { flex-direction: column; }

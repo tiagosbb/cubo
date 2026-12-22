@@ -31,14 +31,17 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
   const edita = versao.status === 'em_elaboracao' && editavel(centro.status) && (podeEditar || meu)
   const [linhas, contas, historico, quadro, cargos] = await Promise.all([
     linhasDoCentro(versao.id, codigo),
-    edita ? contasOrcaveis(versao.id) : [],
+    contasOrcaveis(versao.id),
     historicoOrcamento(versao.id, codigo, 100),
     lerQuadro(versao.id, codigo),
     edita ? listarCargos(p.id) : [],
   ])
   const devolucao = centro.status === 'devolvido' || centro.status === 'em_preenchimento' ? historico.find((h) => h.evento === 'devolver') : undefined
+  // Vale o nome do plano de contas atual, que pode ter mudado depois que a conta foi marcada.
+  const nomes = new Map(contas.map((c) => [c.codigo, c.descricao]))
   const grade: LinhaGrade[] = linhas.map((l) => ({
     ...l,
+    descricao: nomes.get(l.conta) ?? l.descricao,
     realizado: paraCentavos(l.realizado), proposta: paraCentavos(l.proposta),
     realizado_meses: l.realizado_meses.map(paraCentavos), meses: l.meses.map(paraCentavos), justificativa: l.justificativa ?? '',
   }))
