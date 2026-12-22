@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { z } from 'zod'
 import type { MesIpca } from './dominio/ipca'
+import type { Status } from './dominio/orcamento'
 import type { Empresa } from './dominio/societaria'
 import type { Cadastro } from './importacao/cadastros'
 import { criarCliente } from './supabase/servidor'
@@ -13,7 +14,7 @@ export type LinhaProjeto = {
   data_base: string; inicio_exercicio: number; ano_orcamento: number; cep: string | null; logradouro: string | null
   numero: string | null; complemento: string | null; cidade: string | null; uf: string | null; pais: string
   projeto_cnaes: { codigo: string; descricao: string; principal: boolean }[]
-  versoes: { nome: string; tipo: string; status: string }[]
+  versoes: { id: string; nome: string; tipo: string; status: string }[]
 }
 
 export type Carga = {
@@ -29,7 +30,7 @@ export const obterProjeto = cache(async (id: string): Promise<LinhaProjeto> => {
   const sb = await criarCliente()
   const { data, error } = await sb
     .from('projetos')
-    .select('*, projeto_cnaes(codigo, descricao, principal), versoes(nome, tipo, status)')
+    .select('*, projeto_cnaes(codigo, descricao, principal), versoes(id, nome, tipo, status)')
     .eq('id', id)
     .maybeSingle<LinhaProjeto>()
   if (error) throw new Error(error.message)
@@ -97,6 +98,40 @@ export async function listarEmpresas(projeto: string): Promise<Empresa[]> {
       .order('id')
       .range(de, ate)
       .returns<Empresa[]>())
+}
+
+export type Ciclo = {
+  versao_id: string; inicio: string; prazo: string; limite_variacao: number; ipca: number; ipca_ate: string; meses_realizados: number
+  saldos_id: string; contas_id: string; centros_id: string; calculado_em: string; calculado_por_email: string
+}
+export type ResumoCentro = {
+  centro: string; finalidade: string; gestor: string | null; suplente: string | null; status: Status; submetido_em: string | null
+  contas: number; realizado: string; proposta: string; orcado: string; sem_justificativa: number
+}
+export type EventoOrcamento = {
+  id: number; conta: string | null; evento: string; novo: unknown; comentario: string | null; usuario_email: string; criado_em: string
+}
+
+export const versaoOriginal = (p: LinhaProjeto) => p.versoes.find((v) => v.tipo === 'original')!
+
+export async function obterCiclo(versao: string): Promise<Ciclo | null> {
+  const { data, error } = await (await criarCliente()).from('ciclos').select('*').eq('versao_id', versao).maybeSingle<Ciclo>()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function resumoOrcamento(versao: string): Promise<ResumoCentro[]> {
+  const sb = await criarCliente()
+  return lerTudo<ResumoCentro>((de, ate) => sb.rpc('resumo_orcamento', { p_versao: versao }).range(de, ate).overrideTypes<ResumoCentro[], { merge: false }>() as never)
+}
+
+/** Eventos do centro de custo, mais os da versão inteira quando `centro` é null. */
+export async function historicoOrcamento(versao: string, centro: string | null, limite: number): Promise<EventoOrcamento[]> {
+  const base = (await criarCliente()).from('orcamento_historico').select('id, conta, evento, novo, comentario, usuario_email, criado_em').eq('versao_id', versao)
+  const { data, error } = await (centro === null ? base.is('centro', null) : base.eq('centro', centro))
+    .order('id', { ascending: false }).limit(limite).returns<EventoOrcamento[]>()
+  if (error) throw new Error(error.message)
+  return data
 }
 
 /** Lê todas as linhas de uma consulta: a API do Supabase devolve no máximo 1.000 por página. */

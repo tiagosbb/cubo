@@ -127,6 +127,25 @@ tbody tr:last-child td { border-bottom: 0; }
 .vinculo { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 14px; border: 1px solid var(--linha); border-radius: 10px; min-width: 0; }
 .vinculo legend { padding: 0 6px; font-size: 13px; font-weight: 600; color: var(--texto); }
 
+textarea { font: inherit; }
+.grade table { min-width: 1500px; }
+.grade td { padding: 6px 4px; }
+.grade td.num { padding: 6px 10px; }
+.grade th[scope='row'] { left: 0; top: auto; z-index: 1; background: #fff; color: var(--tinta); white-space: normal; min-width: 220px; border-bottom-color: #eef2f7; }
+.grade thead th:first-child, .grade tfoot th { left: 0; z-index: 2; background: #f8fafc; }
+.grade tfoot td, .grade tfoot th[scope='row'] { border-top: 1px solid var(--borda); background: #f8fafc; font-weight: 700; }
+.grade th small { display: block; font-weight: 400; color: var(--suave); }
+.grade tr.acima > * { background: #fef2f2 !important; }
+.celula { width: 84px; padding: 6px 8px; border: 1px solid #bfdbfe; border-radius: 6px; background: #f8fbff; text-align: right; font-variant-numeric: tabular-nums; }
+.celula.anual { width: 104px; font-weight: 700; }
+.celula[aria-invalid='true'] { border-color: #b91c1c; background: #fef2f2; }
+.celula:disabled { border-color: transparent; background: none; color: var(--tinta); }
+.acima-limite { color: #b91c1c; font-weight: 600; }
+.fatia { min-height: 36px; padding: 0 14px; }
+.fatia[aria-current] { background: var(--noite); border-color: var(--noite); color: #fff; }
+.historico { list-style: none; margin: 0 !important; padding: 0 !important; display: flex; flex-direction: column; gap: 12px; }
+.historico small { display: block; font-size: 12px; color: var(--suave); }
+
 @media (max-width: 860px) {
   .casca { flex-direction: column; }
   .lateral { width: 100%; padding: 12px; }

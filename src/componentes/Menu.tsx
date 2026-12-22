@@ -43,8 +43,8 @@ export function Menu({ projetoId }: { projetoId?: string }) {
       {item(base, 'projeto', 'Abertura de projeto', caminho === base)}
       {projetoId && item(`${base}/societaria`, 'societaria', 'Estrutura societária', caminho === `${base}/societaria`)}
       {projetoId && item(`${base}/importacao/contas`, 'importacao', 'Importação', caminho.startsWith(`${base}/importacao`))}
-      {breve('elaboracao', 'Elaboração')}
-      {breve('aprovacoes', 'Aprovações')}
+      {projetoId && item(`${base}/elaboracao`, 'elaboracao', 'Elaboração', caminho.startsWith(`${base}/elaboracao`))}
+      {projetoId && item(`${base}/aprovacoes`, 'aprovacoes', 'Aprovações', caminho.startsWith(`${base}/aprovacoes`))}
       {breve('realizado', 'Orçado x realizado')}
     </nav>
   )
