@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { z } from 'zod'
 import type { MesIpca } from './dominio/ipca'
+import type { Empresa } from './dominio/societaria'
 import type { Cadastro } from './importacao/cadastros'
 import { criarCliente } from './supabase/servidor'
 
@@ -20,6 +21,8 @@ export type Carga = {
   avisos: number; erros: number; status: 'confirmada' | 'desfeita'; criado_por_email: string; criado_em: string
   desfeita_por_email: string | null; desfeita_em: string | null
 }
+
+export const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio', saldos: 'saldos_cc' } as const
 
 export const obterProjeto = cache(async (id: string): Promise<LinhaProjeto> => {
   if (!z.uuid().safeParse(id).success) notFound()
@@ -52,6 +55,23 @@ export async function cargaVigente(projeto: string, cadastro: Cadastro): Promise
     .sort((a, b) => b.versao - a.versao)[0]
 }
 
+export type ResumoSaldo = { centro: string; contas: number; meses: number; total: string }
+
+/** Totais por centro de custo de uma carga de saldos. */
+export async function resumoSaldos(importacao: string): Promise<ResumoSaldo[]> {
+  return lerFuncao<ResumoSaldo>('resumo_saldos', importacao)
+}
+
+export async function contasComSaldo(importacao: string): Promise<string[]> {
+  return lerFuncao<string>('contas_com_saldo', importacao)
+}
+
+async function lerFuncao<T>(nome: string, importacao: string): Promise<T[]> {
+  const sb = await criarCliente()
+  // Sem tipos gerados do banco, o cliente não sabe que a função devolve uma lista.
+  return lerTudo<T>((de, ate) => sb.rpc(nome, { p_importacao: importacao }).range(de, ate).overrideTypes<T[], { merge: false }>() as never)
+}
+
 /** Última busca do IPCA. Só vale para o projeto se `data_base` ainda for a mesma. */
 export async function obterIpca(projeto: string) {
   const sb = await criarCliente()
@@ -64,6 +84,19 @@ export async function obterIpca(projeto: string) {
     .maybeSingle<{ data_base: string; buscado_em: string; buscado_por_email: string; ipca_valores: MesIpca[] }>()
   if (error) throw new Error(error.message)
   return data
+}
+
+export async function listarEmpresas(projeto: string): Promise<Empresa[]> {
+  const sb = await criarCliente()
+  return lerTudo<Empresa>((de, ate) =>
+    sb
+      .from('empresas')
+      .select('id, nome, cnpj, vinculos:participacoes!participacoes_investida_id_projeto_id_tenant_id_fkey(investidora_id, capital_total, capital_votante, relacao, metodo, data_aquisicao)')
+      .eq('projeto_id', projeto)
+      .order('criado_em')
+      .order('id')
+      .range(de, ate)
+      .returns<Empresa[]>())
 }
 
 /** Lê todas as linhas de uma consulta: a API do Supabase devolve no máximo 1.000 por página. */

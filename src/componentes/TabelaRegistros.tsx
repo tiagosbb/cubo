@@ -1,5 +1,6 @@
+import { formatarData } from '@/lib/dominio/projeto'
 import type { Cadastro } from '@/lib/importacao/cadastros'
-import type { Centro, Conta, Registro, Unidade } from '@/lib/importacao/validacao'
+import type { Centro, Conta, Registro, Saldo, Unidade } from '@/lib/importacao/validacao'
 
 const NOMES: Record<string, string> = {
   devedora: 'Devedora', credora: 'Credora', ativo: 'Ativo', passivo: 'Passivo', pl: 'PL', receita: 'Receita', custo: 'Custo', despesa: 'Despesa',
@@ -8,10 +9,10 @@ const NOMES: Record<string, string> = {
 }
 const nome = (v: string | null) => (v ? (NOMES[v] ?? v) : '—')
 
-function saldo(v: string | number | null) {
+export function saldo(v: string | number | null) {
   if (v === null) return '—'
   const n = Number(v)
-  return `${Math.abs(n).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} ${n < 0 ? 'C' : 'D'}`
+  return `${Math.abs(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${n < 0 ? 'C' : 'D'}`
 }
 
 type Coluna = { titulo: string; num?: boolean; valor: (r: Registro) => React.ReactNode }
@@ -43,6 +44,14 @@ const COLUNAS: Record<Cadastro, Coluna[]> = {
     { titulo: 'Critério', valor: (u: Unidade) => nome(u.criterio_rateio) },
     { titulo: 'Responsável', valor: (u: Unidade) => u.responsavel ?? '—' },
   ]) as Coluna[],
+  saldos: ([
+    { titulo: 'Conta', valor: (s: Saldo) => <span className="mono">{s.conta}</span> },
+    { titulo: 'Centro de custo', valor: (s: Saldo) => <span className="mono">{s.centro}</span> },
+    { titulo: 'Mês', valor: (s: Saldo) => formatarData(s.mes).slice(3) },
+    { titulo: 'Unidade', valor: (s: Saldo) => s.unidade ?? '—' },
+    { titulo: 'Empresa', valor: (s: Saldo) => s.empresa ?? '—' },
+    { titulo: 'Valor (R$)', num: true, valor: (s: Saldo) => saldo(s.valor) },
+  ]) as Coluna[],
 }
 
 export function TabelaRegistros({ cadastro, registros }: { cadastro: Cadastro; registros: Registro[] }) {
@@ -53,7 +62,7 @@ export function TabelaRegistros({ cadastro, registros }: { cadastro: Cadastro; r
         <thead><tr>{colunas.map((c) => <th key={c.titulo} scope="col" className={c.num ? 'num' : undefined}>{c.titulo}</th>)}</tr></thead>
         <tbody>
           {registros.map((r) => (
-            <tr key={r.codigo}>{colunas.map((c) => <td key={c.titulo} className={c.num ? 'num' : undefined}>{c.valor(r)}</td>)}</tr>
+            <tr key={'codigo' in r ? r.codigo : r.linha}>{colunas.map((c) => <td key={c.titulo} className={c.num ? 'num' : undefined}>{c.valor(r)}</td>)}</tr>
           ))}
         </tbody>
       </table>

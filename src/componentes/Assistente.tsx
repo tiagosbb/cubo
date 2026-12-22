@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
-import { CADASTROS, type Cadastro } from '@/lib/importacao/cadastros'
+import { CADASTROS, limiteLinhas, type Cadastro } from '@/lib/importacao/cadastros'
 import type { Ocorrencia, Registro } from '@/lib/importacao/validacao'
 import { TabelaRegistros } from './TabelaRegistros'
 
@@ -114,7 +114,7 @@ export function Assistente({ projeto, cadastro, versaoVigente }: Props) {
           <button type="button" className="botao p" disabled={ocupado} onClick={() => seletor.current?.click()}>{ocupado ? 'Lendo…' : 'Escolher arquivo'}</button>
           <input ref={seletor} type="file" accept=".xlsx,.xlsm,.csv" className="escondido" tabIndex={-1} aria-label="Arquivo para importar"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) ler(f) }} />
-          <span className="dica">.xlsx ou .csv, até 4 MB e 20.000 linhas</span>
+          <span className="dica">.xlsx ou .csv, até 4 MB e {fmt(limiteLinhas(cadastro))} linhas</span>
         </div>
       )}
 

@@ -4,9 +4,9 @@ import type { Cadastro } from '../src/lib/importacao/cadastros'
 import { acharCabecalho, lerArquivo } from '../src/lib/importacao/leitor'
 import { cabecalhos, sugerirMapeamento } from '../src/lib/importacao/mapeamento'
 import { gerarModelo } from '../src/lib/importacao/modelo'
-import { validar, type Centro, type Conta, type Contexto, type Unidade } from '../src/lib/importacao/validacao'
+import { CONTEXTO_VAZIO, lerMes, validar, type Centro, type Conta, type Contexto, type Saldo, type Unidade } from '../src/lib/importacao/validacao'
 
-const ctxVazio: Contexto = { centros: null, usuarios: [], centrosEmUso: [] }
+const ctxVazio = CONTEXTO_VAZIO
 
 async function importar(cadastro: Cadastro, conteudo: string | Uint8Array, ctx = ctxVazio) {
   const csv = typeof conteudo === 'string'
@@ -15,6 +15,7 @@ async function importar(cadastro: Cadastro, conteudo: string | Uint8Array, ctx =
   const mapa = sugerirMapeamento(cadastro, cabecalhos(aba, cab))
   return validar(cadastro, aba.linhas.slice(cab + 1), mapa, ctx)
 }
+const codigos = (r: { registros: unknown[] }) => (r.registros as { codigo: string }[]).map((c) => c.codigo)
 const problemas = (r: { ocorrencias: { problema: string }[] }) => r.ocorrencias.map((o) => o.problema).join('\n')
 
 async function planilha(montar: (a: ExcelJS.Worksheet) => void) {
@@ -44,7 +45,7 @@ describe('leitura de arquivos', () => {
       a.addRow([1.1, 'Número'])
       a.addRow([{ error: '#N/A' }, 'Erro'])
     }))
-    expect(r.registros.map((c) => c.codigo)).toEqual(['0007', '4101'])
+    expect(codigos(r)).toEqual(['0007', '4101'])
     expect(r.erros).toBe(2)
     expect(problemas(r)).toContain('pode ter perdido zeros')
   })
@@ -88,13 +89,13 @@ describe('plano de contas', () => {
 4;D;5;0
 5;E;4;0
 6;F;;abc`)
-    expect(r.registros.map((c) => c.codigo)).toEqual(['1'])
+    expect(codigos(r)).toEqual(['1'])
     expect(r.erros).toBe(6)
     expect(problemas(r)).toMatch(/duplicado[\s\S]*Conta superior 9[\s\S]*Conta superior 2[\s\S]*circular[\s\S]*circular[\s\S]*número válido/)
   })
   it('não promove o filho quando a superior deduzida tem erro', async () => {
     const r = await importar('contas', 'Conta;Nome;Saldo\n1;A;\n1.1;B;xx\n1.1.1;C;5')
-    expect(r.registros.map((c) => c.codigo)).toEqual(['1'])
+    expect(codigos(r)).toEqual(['1'])
   })
   it('avisa quando o balancete e as sintéticas não fecham', async () => {
     const r = await importar('contas', 'Conta;Nome;Natureza;Saldo\n1;A;D;90,00\n1.1;B;D;100,00\n2;C;C;99,58')
@@ -109,7 +110,7 @@ describe('centros de custo e unidades', () => {
     const r = await importar('centros', `C. Custo;Descrição;Rateio;Gestor;CC superior
 4000;Diretoria;Recebe;Ana@x.com;
 4100;TI;talvez;bia@x.com;4000
-4200;RH;;;4999`, { centros: null, usuarios: ['ana@x.com'], centrosEmUso: ['4300'] })
+4200;RH;;;4999`, { ...ctxVazio, usuarios: ['ana@x.com'], centrosEmUso: ['4300'] })
     expect((r.registros as Centro[]).map((c) => c.papel_rateio)).toEqual(['recebe', null])
     expect(r.erros).toBe(1)
     expect(problemas(r)).toMatch(/4999/)
@@ -130,17 +131,84 @@ E;Novo;;2;`, ctx)
   })
 })
 
+describe('saldos por centro de custo', () => {
+  const conta = (codigo: string, saldo_corrente: string | null, natureza: 'devedora' | 'credora' = 'devedora', analitica = true) =>
+    ({ codigo, saldo_corrente, natureza, analitica, grupo: natureza === 'devedora' ? 'despesa' : 'receita' })
+  const ctx: Contexto = {
+    ...ctxVazio, centros: ['10', '20'], unidades: ['UN1'], dataBase: '2026-02-28', inicioExercicio: 1,
+    contas: [conta('3', null, 'devedora', false), conta('3.1', '150.00'), conta('4.1', '-80.00', 'credora')],
+  }
+  const valores = (r: { registros: unknown[] }) => (r.registros as Saldo[]).map((s) => s.valor)
+
+  it('soma linhas repetidas e confere com o balancete', async () => {
+    const r = await importar('saldos', `Conta;CC;Mês;Valor;Unidade
+3.1;10;01/2026;100,00;UN1
+3.1;10;jan/26;20,00;UN1
+3.1;20;2;30,00;
+4.1;10;2026-02;(80,00);`, ctx)
+    expect(r.erros).toBe(0)
+    expect(r.registros).toEqual([
+      { linha: 2, conta: '3.1', centro: '10', mes: '2026-01-01', empresa: null, unidade: 'UN1', valor: '120.00' },
+      { linha: 4, conta: '3.1', centro: '20', mes: '2026-02-01', empresa: null, unidade: null, valor: '30.00' },
+      { linha: 5, conta: '4.1', centro: '10', mes: '2026-02-01', empresa: null, unidade: null, valor: '-80.00' },
+    ])
+    expect(problemas(r)).toBe('Repetem conta, centro e mês de outra linha: os valores foram somados')
+  })
+  it('escolhe a leitura de sinal que bate com o balancete', async () => {
+    const semSinal = await importar('saldos', 'Conta;CC;Mês;Valor\n3.1;10;1;100\n3.1;10;2;50\n4.1;10;2;80', ctx)
+    expect(valores(semSinal)).toEqual(['100.00', '50.00', '-80.00'])
+    const trocado = await importar('saldos', 'Conta;CC;Mês;Valor\n3.1;10;1;-100\n3.1;10;2;-50\n4.1;10;2;80', ctx)
+    expect(valores(trocado)).toEqual(['100.00', '50.00', '-80.00'])
+    const comDC = await importar('saldos', 'Conta;CC;Mês;Valor\n3.1;10;1;100 D\n3.1;10;2;50 D\n4.1;10;2;80 C', ctx)
+    expect([valores(comDC), comDC.avisos]).toEqual([['100.00', '50.00', '-80.00'], 0])
+  })
+  it('recusa códigos fora do cadastro, sintéticas e meses inválidos', async () => {
+    const r = await importar('saldos', `Conta;CC;Mês;Valor;Unidade
+9;10;1;1;
+3;10;1;1;
+3.1;99;1;1;
+3.1;10;1;1;UN9
+3.1;10;13/2026;1;
+3.1;10;03/2026;1;
+3.1;10;1;abc;`, ctx)
+    expect([r.registros.length, r.erros]).toEqual([0, 7])
+    expect(problemas(r)).toMatch(/Conta inexistente[\s\S]*sintética[\s\S]*Centro de custo inexistente[\s\S]*Unidade de negócio inexistente[\s\S]*não reconhecido[\s\S]*depois da data-base[\s\S]*número válido/)
+    expect(problemas(await importar('saldos', 'Conta;CC;Mês;Valor\n3.1;10;1;1'))).toContain('Importe o plano de contas antes')
+  })
+  it('avisa diferença com o balancete, conta ausente e mês sem saldo', async () => {
+    const r = await importar('saldos', 'Conta;CC;Mês;Valor\n4.1;10;1;-79,00', ctx)
+    expect(r.erros).toBe(0)
+    expect(problemas(r)).toMatch(/difere do balancete \(-R\$ 80,00\)/)
+    expect(problemas(r)).toMatch(/fora deste arquivo: 3\.1/)
+    expect(problemas(r)).toMatch(/sem nenhum saldo: 02\/2026/)
+  })
+  it('avisa quando um novo plano de contas deixa saldos órfãos', async () => {
+    expect(problemas(await importar('contas', 'Conta;Nome\n1;A', { ...ctxVazio, comSaldo: ['3.1'] }))).toMatch(/saldo mensal importado.*3\.1/)
+  })
+  it('lê os formatos de mês mais comuns', () => {
+    const inicio = '2026-04-01'
+    for (const t of ['05/2026', '5/2026', '2026-05', '202605', '2026-05-31', '20260531', '31/05/2026', '31/05/2026 00:00:00', 'mai/26', 'Maio/2026', 'maio de 2026', '05/26', '5'])
+      expect(lerMes(t, inicio), t).toBe('2026-05-01')
+    expect(lerMes('2', inicio)).toBe('2027-02-01')
+    for (const t of ['13', '0', 'xyz/26', '01/31/2026', '', '2026']) expect(lerMes(t, inicio), t).toBeNull()
+  })
+})
+
 describe('modelos para baixar', () => {
   it('são reimportados sem erro', async () => {
     const contas = await importar('contas', await gerarModelo('contas'))
     expect([contas.registros.length, contas.erros]).toEqual([3, 0])
     const centros = await importar('centros', await gerarModelo('centros'))
     expect([centros.registros.length, centros.erros]).toEqual([3, 0])
-    const unidades = await importar('unidades', await gerarModelo('unidades'), { ...ctxVazio, centros: centros.registros.map((c) => c.codigo) })
+    const unidades = await importar('unidades', await gerarModelo('unidades'), { ...ctxVazio, centros: centros.registros.map((c) => (c as Centro).codigo) })
     expect([unidades.registros.length, unidades.erros, unidades.avisos]).toEqual([3, 0, 0])
+    const saldos = await importar('saldos', await gerarModelo('saldos'), {
+      ...ctxVazio, contas: contas.registros as Conta[], centros: centros.registros.map((c) => (c as Centro).codigo), dataBase: '2026-12-31',
+    })
+    expect([saldos.registros.length, saldos.erros]).toEqual([3, 0])
   })
   it('reconhece todas as colunas do próprio modelo', async () => {
-    for (const c of ['contas', 'centros', 'unidades'] as const) {
+    for (const c of ['contas', 'centros', 'unidades', 'saldos'] as const) {
       const [aba] = await lerArquivo('m.xlsx', await gerarModelo(c))
       const colunas = cabecalhos(aba, 0)
       expect(Object.values(sugerirMapeamento(c, colunas)).sort((a, b) => a - b)).toEqual(colunas.map((_, i) => i))

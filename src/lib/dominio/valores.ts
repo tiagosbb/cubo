@@ -48,6 +48,9 @@ export function lerValor(entrada: string | number): ValorLido | null {
   return { centavos: negativo ? -c : c, sinal }
 }
 
+/** Lê o texto decimal vindo do banco ("-1234.56"). */
+export const decimalTextoParaCentavos = (texto: string): bigint => decimalParaCentavos(texto)
+
 function decimalParaCentavos(texto: string): bigint {
   const negativo = texto.startsWith('-')
   const [inteiro, frac = ''] = texto.replace('-', '').split('.')

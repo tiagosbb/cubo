@@ -1,10 +1,10 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
-import { cargaVigente, lerTudo } from '@/lib/consultas'
-import { CADASTROS, ehCadastro, type Cadastro } from '@/lib/importacao/cadastros'
-import { acharCabecalho, ErroImportacao, lerArquivo, LIMITE_BYTES, LIMITE_LINHAS } from '@/lib/importacao/leitor'
+import { cargaVigente, contasComSaldo, lerTudo, resumoSaldos, TABELAS } from '@/lib/consultas'
+import { CADASTROS, ehCadastro, limiteLinhas, type Cadastro } from '@/lib/importacao/cadastros'
+import { acharCabecalho, ErroImportacao, lerArquivo, LIMITE_BYTES } from '@/lib/importacao/leitor'
 import { cabecalhos, sugerirMapeamento, type Mapeamento } from '@/lib/importacao/mapeamento'
-import { validar, type Contexto } from '@/lib/importacao/validacao'
+import { CONTEXTO_VAZIO, validar, type Contexto, type ContaVigente } from '@/lib/importacao/validacao'
 import { criarCliente, mensagemDoBanco, obterSessao } from '@/lib/supabase/servidor'
 
 const Pedido = z.object({
@@ -24,6 +24,8 @@ const Pedido = z.object({
   salvarMapeamento: z.enum(['sim', 'nao']).default('nao'),
 })
 
+type Projeto = { id: string; data_base: string; inicio_exercicio: number }
+
 const recusar = (erro: string, status = 422) => Response.json({ erro }, { status })
 
 /**
@@ -36,7 +38,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const sessao = await obterSessao()
   if (!sessao?.podeEditar) return recusar('Seu perfil não permite importar estruturas.', 403)
   const sb = await criarCliente()
-  const { data: projeto } = await sb.from('projetos').select('id').eq('id', id).maybeSingle()
+  const { data: projeto } = await sb.from('projetos').select('id, data_base, inicio_exercicio').eq('id', id).maybeSingle<Projeto>()
   if (!projeto) return recusar('Projeto não encontrado.', 404)
 
   const pedido = Pedido.safeParse(Object.fromEntries(await req.formData().catch(() => new FormData())))
@@ -44,7 +46,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { etapa, arquivo, mapeamento, salvarMapeamento } = pedido.data
 
   try {
-    const abas = await lerArquivo(arquivo.name, new Uint8Array(await arquivo.arrayBuffer()))
+    const abas = await lerArquivo(arquivo.name, new Uint8Array(await arquivo.arrayBuffer()), limiteLinhas(cadastro))
     const aba = abas[pedido.data.aba]
     if (!aba) throw new ErroImportacao('Aba não encontrada no arquivo.')
     const informado = pedido.data.cabecalho
@@ -65,9 +67,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       })
     }
 
-    if (linhas.length > LIMITE_LINHAS) throw new ErroImportacao(`O arquivo tem mais de ${LIMITE_LINHAS.toLocaleString('pt-BR')} linhas.`)
+    if (linhas.length > limiteLinhas(cadastro)) throw new ErroImportacao(`O arquivo tem mais de ${limiteLinhas(cadastro).toLocaleString('pt-BR')} linhas.`)
     conferirMapeamento(cadastro, mapeamento, colunas.length)
-    const r = validar(cadastro, linhas, mapeamento, await contexto(id, cadastro))
+    const r = validar(cadastro, linhas, mapeamento, await contexto(projeto, cadastro))
     if (etapa === 'validar')
       return Response.json({ total: r.total, validas: r.registros.length, erros: r.erros, avisos: r.avisos, ocorrencias: r.ocorrencias.slice(0, 2_000), amostra: r.registros.slice(0, 8) })
 
@@ -99,25 +101,30 @@ function conferirMapeamento(cadastro: Cadastro, mapa: Mapeamento, colunas: numbe
     throw new ErroImportacao('O mapeamento não corresponde ao arquivo.')
 }
 
-async function contexto(projeto: string, cadastro: Cadastro): Promise<Contexto> {
+async function contexto({ id, data_base, inicio_exercicio }: Projeto, cadastro: Cadastro): Promise<Contexto> {
   const sb = await criarCliente()
-  const ctx: Contexto = { centros: null, usuarios: [], centrosEmUso: [] }
-  if (cadastro === 'unidades') {
-    const carga = await cargaVigente(projeto, 'centros')
-    if (carga) {
-      const centros = await lerTudo<{ codigo: string }>((de, ate) =>
-        sb.from('centros_custo').select('codigo').eq('importacao_id', carga.id).order('codigo').range(de, ate))
-      ctx.centros = centros.map((c) => c.codigo)
-    }
-  } else if (cadastro === 'centros') {
+  const ctx: Contexto = { ...CONTEXTO_VAZIO, dataBase: data_base, inicioExercicio: inicio_exercicio }
+  /** Lê colunas da carga vigente de outro cadastro; null se ele ainda não foi importado. */
+  const vigente = async <T>(c: Cadastro, colunas: string): Promise<T[] | null> => {
+    const carga = await cargaVigente(id, c)
+    return carga ? lerTudo<T>((de, ate) => sb.from(TABELAS[c]).select(colunas).eq('importacao_id', carga.id).order('codigo').range(de, ate).returns<T[]>()) : null
+  }
+  const codigos = async (c: Cadastro) => (await vigente<{ codigo: string }>(c, 'codigo'))?.map((x) => x.codigo) ?? null
+
+  if (cadastro === 'unidades') ctx.centros = await codigos('centros')
+  if (cadastro === 'saldos') {
+    ctx.contas = await vigente<ContaVigente>('contas', 'codigo, analitica, natureza, grupo, saldo_corrente::text')
+    ctx.centros = await codigos('centros')
+    ctx.unidades = await codigos('unidades')
+  }
+  if (cadastro === 'centros') {
     const membros = await lerTudo<{ email: string }>((de, ate) => sb.from('membros').select('email').order('usuario_id').range(de, ate))
     ctx.usuarios = membros.map((m) => m.email.toLowerCase())
-    const carga = await cargaVigente(projeto, 'unidades')
-    if (carga) {
-      const unidades = await lerTudo<{ ccs_diretos: string[]; ccs_rateados: string[] }>((de, ate) =>
-        sb.from('unidades_negocio').select('ccs_diretos, ccs_rateados').eq('importacao_id', carga.id).order('codigo').range(de, ate))
-      ctx.centrosEmUso = unidades.flatMap((u) => [...u.ccs_diretos, ...u.ccs_rateados])
-    }
+    const unidades = await vigente<{ ccs_diretos: string[]; ccs_rateados: string[] }>('unidades', 'ccs_diretos, ccs_rateados')
+    ctx.centrosEmUso = (unidades ?? []).flatMap((u) => [...u.ccs_diretos, ...u.ccs_rateados])
   }
+  const saldos = cadastro === 'centros' || cadastro === 'contas' ? await cargaVigente(id, 'saldos') : undefined
+  if (saldos && cadastro === 'centros') ctx.comSaldo = (await resumoSaldos(saldos.id)).map((r) => r.centro)
+  if (saldos && cadastro === 'contas') ctx.comSaldo = await contasComSaldo(saldos.id)
   return ctx
 }

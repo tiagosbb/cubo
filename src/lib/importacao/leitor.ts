@@ -1,9 +1,8 @@
 import ExcelJS from 'exceljs'
 import Papa from 'papaparse'
-import { CADASTROS, normalizar, type Cadastro } from './cadastros'
+import { CADASTROS, limiteLinhas, normalizar, type Cadastro } from './cadastros'
 
 export const LIMITE_BYTES = 4 * 1024 * 1024 // a Vercel recusa requisições acima de 4,5 MB
-export const LIMITE_LINHAS = 20_000
 const LIMITE_DESCOMPACTADO = 150 * 1024 * 1024
 
 export type Celula = { texto: string; numero?: number; erro?: boolean }
@@ -13,7 +12,7 @@ export type Aba = { nome: string; linhas: Linha[] }
 /** Erro cuja mensagem pode ser mostrada ao usuário. */
 export class ErroImportacao extends Error {}
 
-export async function lerArquivo(nome: string, bytes: Uint8Array): Promise<Aba[]> {
+export async function lerArquivo(nome: string, bytes: Uint8Array, limite = limiteLinhas('contas')): Promise<Aba[]> {
   if (bytes.length === 0) throw new ErroImportacao('O arquivo está vazio.')
   if (bytes.length > LIMITE_BYTES) throw new ErroImportacao('O arquivo passa de 4 MB. Divida-o ou salve sem formatação.')
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b
@@ -22,8 +21,8 @@ export async function lerArquivo(nome: string, bytes: Uint8Array): Promise<Aba[]
   if (/\.(xlsx|xlsm)$/i.test(nome) !== zip) throw new ErroImportacao('O conteúdo não corresponde à extensão do arquivo. Envie .xlsx ou .csv.')
   const abas = (zip ? await lerXlsx(bytes) : lerCsv(nome, bytes)).filter((a) => a.linhas.length > 0)
   if (abas.length === 0) throw new ErroImportacao('Não há dados no arquivo.')
-  if (abas.some((a) => a.linhas.length > LIMITE_LINHAS + 50))
-    throw new ErroImportacao(`O arquivo tem mais de ${LIMITE_LINHAS.toLocaleString('pt-BR')} linhas.`)
+  if (abas.some((a) => a.linhas.length > limite + 50))
+    throw new ErroImportacao(`O arquivo tem mais de ${limite.toLocaleString('pt-BR')} linhas.`)
   return abas
 }
 

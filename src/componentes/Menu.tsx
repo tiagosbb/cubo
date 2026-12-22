@@ -41,8 +41,8 @@ export function Menu({ projetoId }: { projetoId?: string }) {
     <nav aria-label="Menu principal">
       {item('/', 'painel', 'Projetos', caminho === '/')}
       {item(base, 'projeto', 'Abertura de projeto', caminho === base)}
+      {projetoId && item(`${base}/societaria`, 'societaria', 'Estrutura societária', caminho === `${base}/societaria`)}
       {projetoId && item(`${base}/importacao/contas`, 'importacao', 'Importação', caminho.startsWith(`${base}/importacao`))}
-      {breve('societaria', 'Estrutura societária')}
       {breve('elaboracao', 'Elaboração')}
       {breve('aprovacoes', 'Aprovações')}
       {breve('realizado', 'Orçado x realizado')}
