@@ -5,9 +5,10 @@ export const paraCentavos = (reais: number | string) => Math.round(Number(reais)
 export const paraDecimal = (centavos: number) => (centavos / 100).toFixed(2)
 export const somar = (valores: number[]) => valores.reduce((a, b) => a + b, 0)
 
-export type Unidade = 'unidades' | 'milhares' | 'milhoes'
-const FATOR = { unidades: 1, milhares: 1_000, milhoes: 1_000_000 }
-const CASAS = { unidades: 0, milhares: 1, milhoes: 3 }
+/** 'reais' mostra os centavos; as demais são as unidades de apresentação do projeto. */
+export type Unidade = 'reais' | 'unidades' | 'milhares' | 'milhoes'
+const FATOR = { reais: 1, unidades: 1, milhares: 1_000, milhoes: 1_000_000 }
+const CASAS = { reais: 2, unidades: 0, milhares: 1, milhoes: 3 }
 
 /** Valor arredondado na unidade do projeto, para exibir. */
 export function exibir(centavos: number, u: Unidade): string {

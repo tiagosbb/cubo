@@ -101,8 +101,9 @@ export async function listarEmpresas(projeto: string): Promise<Empresa[]> {
 }
 
 export type Ciclo = {
-  versao_id: string; inicio: string; prazo: string; limite_variacao: number; ipca: number; ipca_ate: string; meses_realizados: number
-  saldos_id: string; contas_id: string; centros_id: string; calculado_em: string; calculado_por_email: string
+  versao_id: string; inicio: string; prazo: string; limite_variacao: number; ipca: number | null; ipca_ate: string | null; meses_realizados: number
+  /** Null quando o ciclo abriu sem histórico, com a matriz em branco. */
+  saldos_id: string | null; contas_id: string; centros_id: string; calculado_em: string; calculado_por_email: string
 }
 export type ResumoCentro = {
   centro: string; finalidade: string; gestor: string | null; suplente: string | null; status: Status; submetido_em: string | null
@@ -147,6 +148,23 @@ export async function obterCiclo(versao: string): Promise<Ciclo | null> {
 export async function resumoOrcamento(versao: string): Promise<ResumoCentro[]> {
   const sb = await criarCliente()
   return lerTudo<ResumoCentro>((de, ate) => sb.rpc('resumo_orcamento', { p_versao: versao }).range(de, ate).overrideTypes<ResumoCentro[], { merge: false }>() as never)
+}
+
+export type LinhaOrcamento = {
+  conta: string; descricao: string; realizado_meses: number[]; realizado: number; proposta: number; meses: number[]; justificativa: string | null
+}
+
+export async function linhasDoCentro(versao: string, centro: string): Promise<LinhaOrcamento[]> {
+  const sb = await criarCliente()
+  return lerTudo<LinhaOrcamento>((de, ate) => sb.from('orcamento_linhas').select('conta, descricao, realizado_meses, realizado, proposta, meses, justificativa')
+    .eq('versao_id', versao).eq('centro', centro).order('conta').range(de, ate).returns<LinhaOrcamento[]>())
+}
+
+/** Contas que podem entrar na matriz: analíticas de custo ou despesa, e as que vieram sem grupo. */
+export async function contasOrcaveis(importacao: string): Promise<{ codigo: string; descricao: string }[]> {
+  const sb = await criarCliente()
+  return lerTudo((de, ate) => sb.from('contas').select('codigo, descricao')
+    .eq('importacao_id', importacao).eq('analitica', true).or('grupo.in.(custo,despesa),grupo.is.null').order('codigo').range(de, ate))
 }
 
 /** Eventos do centro de custo, mais os da versão inteira quando `centro` é null. */

@@ -47,7 +47,7 @@ export default async function Pagina({ params, searchParams }: Props) {
               <Marca feita={!!imp} />
               <span>
                 <Link href={`/projetos/${id}/importacao/${c}`}>{CADASTROS[c].titulo}</Link>
-                {imp ? `: ${imp.linhas_validas.toLocaleString('pt-BR')} importados` : ': não importado'}
+                {imp ? `: ${imp.linhas_validas.toLocaleString('pt-BR')} importados` : c === 'saldos' ? ': opcional, para partir do realizado do ano anterior' : ': não importado'}
               </span>
             </li>
           ))}
