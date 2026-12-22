@@ -3,10 +3,10 @@ import Link from 'next/link'
 import { BotaoAcao } from '@/componentes/BotaoAcao'
 import { FormularioProjeto } from '@/componentes/FormularioProjeto'
 import { Marca } from '@/componentes/Marca'
-import { cargaVigente, obterIpca, obterProjeto } from '@/lib/consultas'
+import { cargaVigente, listarEmpresas, obterIpca, obterProjeto } from '@/lib/consultas'
 import { acumulado12Meses, acumuladoPorAno, MESES_IPCA } from '@/lib/dominio/ipca'
 import { formatarData, formatarDataHora, formatarPercentual } from '@/lib/dominio/projeto'
-import { CADASTROS, type Cadastro } from '@/lib/importacao/cadastros'
+import { CADASTROS, ESTRUTURA } from '@/lib/importacao/cadastros'
 import { exigirSessao } from '@/lib/supabase/servidor'
 import { buscarIpcaNovamente } from '../acoes'
 
@@ -23,7 +23,8 @@ export default async function Pagina({ params, searchParams }: Props) {
   const ipca = carga?.data_base === projeto.data_base ? carga : null
   const valores = ipca?.ipca_valores ?? []
   const doze = acumulado12Meses(valores, projeto.data_base)
-  const cadastros = await Promise.all((Object.keys(CADASTROS) as Cadastro[]).map(async (c) => [c, await cargaVigente(id, c)] as const))
+  const cadastros = await Promise.all(ESTRUTURA.map(async (c) => [c, await cargaVigente(id, c)] as const))
+  const empresas = projeto.tipo_entidade === 'grupo' ? (await listarEmpresas(id)).length : null
 
   return (
     <FormularioProjeto projeto={projeto} somenteLeitura={!podeEditar || projeto.versoes.some((v) => v.status === 'congelada')}>
@@ -35,6 +36,12 @@ export default async function Pagina({ params, searchParams }: Props) {
         <ul className="pendencias">
           <li><Marca feita /> Dados gerais preenchidos</li>
           <li><Marca feita={valores.length === MESES_IPCA} /> IPCA: {valores.length} de {MESES_IPCA} meses gravados</li>
+          {empresas !== null && (
+            <li>
+              <Marca feita={empresas > 1} />
+              <span><Link href={`/projetos/${id}/societaria`}>Estrutura societária</Link>: {empresas === 0 ? 'não preenchida' : empresas === 1 ? '1 empresa' : `${empresas} empresas`}</span>
+            </li>
+          )}
           {cadastros.map(([c, imp]) => (
             <li key={c}>
               <Marca feita={!!imp} />

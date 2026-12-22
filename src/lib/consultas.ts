@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { z } from 'zod'
 import type { MesIpca } from './dominio/ipca'
+import type { Status } from './dominio/orcamento'
+import type { Empresa } from './dominio/societaria'
 import type { Cadastro } from './importacao/cadastros'
 import { criarCliente } from './supabase/servidor'
 
@@ -12,7 +14,7 @@ export type LinhaProjeto = {
   data_base: string; inicio_exercicio: number; ano_orcamento: number; cep: string | null; logradouro: string | null
   numero: string | null; complemento: string | null; cidade: string | null; uf: string | null; pais: string
   projeto_cnaes: { codigo: string; descricao: string; principal: boolean }[]
-  versoes: { nome: string; tipo: string; status: string }[]
+  versoes: { id: string; nome: string; tipo: string; status: string }[]
 }
 
 export type Carga = {
@@ -21,12 +23,14 @@ export type Carga = {
   desfeita_por_email: string | null; desfeita_em: string | null
 }
 
+export const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio', saldos: 'saldos_cc', realizado: 'saldos_cc' } as const
+
 export const obterProjeto = cache(async (id: string): Promise<LinhaProjeto> => {
   if (!z.uuid().safeParse(id).success) notFound()
   const sb = await criarCliente()
   const { data, error } = await sb
     .from('projetos')
-    .select('*, projeto_cnaes(codigo, descricao, principal), versoes(nome, tipo, status)')
+    .select('*, projeto_cnaes(codigo, descricao, principal), versoes(id, nome, tipo, status)')
     .eq('id', id)
     .maybeSingle<LinhaProjeto>()
   if (error) throw new Error(error.message)
@@ -52,6 +56,23 @@ export async function cargaVigente(projeto: string, cadastro: Cadastro): Promise
     .sort((a, b) => b.versao - a.versao)[0]
 }
 
+export type ResumoSaldo = { centro: string; contas: number; meses: number; total: string }
+
+/** Totais por centro de custo de uma carga de saldos. */
+export async function resumoSaldos(importacao: string): Promise<ResumoSaldo[]> {
+  return lerFuncao<ResumoSaldo>('resumo_saldos', importacao)
+}
+
+export async function contasComSaldo(importacao: string): Promise<string[]> {
+  return lerFuncao<string>('contas_com_saldo', importacao)
+}
+
+async function lerFuncao<T>(nome: string, importacao: string): Promise<T[]> {
+  const sb = await criarCliente()
+  // Sem tipos gerados do banco, o cliente não sabe que a função devolve uma lista.
+  return lerTudo<T>((de, ate) => sb.rpc(nome, { p_importacao: importacao }).range(de, ate).overrideTypes<T[], { merge: false }>() as never)
+}
+
 /** Última busca do IPCA. Só vale para o projeto se `data_base` ainda for a mesma. */
 export async function obterIpca(projeto: string) {
   const sb = await criarCliente()
@@ -62,6 +83,77 @@ export async function obterIpca(projeto: string) {
     .order('buscado_em', { ascending: false })
     .limit(1)
     .maybeSingle<{ data_base: string; buscado_em: string; buscado_por_email: string; ipca_valores: MesIpca[] }>()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function listarEmpresas(projeto: string): Promise<Empresa[]> {
+  const sb = await criarCliente()
+  return lerTudo<Empresa>((de, ate) =>
+    sb
+      .from('empresas')
+      .select('id, nome, cnpj, vinculos:participacoes!participacoes_investida_id_projeto_id_tenant_id_fkey(investidora_id, capital_total, capital_votante, relacao, metodo, data_aquisicao)')
+      .eq('projeto_id', projeto)
+      .order('criado_em')
+      .order('id')
+      .range(de, ate)
+      .returns<Empresa[]>())
+}
+
+export type Ciclo = {
+  versao_id: string; inicio: string; prazo: string; limite_variacao: number; ipca: number; ipca_ate: string; meses_realizados: number
+  saldos_id: string; contas_id: string; centros_id: string; calculado_em: string; calculado_por_email: string
+}
+export type ResumoCentro = {
+  centro: string; finalidade: string; gestor: string | null; suplente: string | null; status: Status; submetido_em: string | null
+  contas: number; realizado: string; proposta: string; orcado: string; sem_justificativa: number
+}
+export type EventoOrcamento = {
+  id: number; conta: string | null; evento: string; novo: unknown; comentario: string | null; usuario_email: string; criado_em: string
+}
+
+export type Visao = 'conta' | 'linha' | 'centro' | 'unidade'
+type Comparacao = { chave: string; nome: string | null; orcado_mes: string; realizado_mes: string; orcado_ano: string; realizado_ano: string }
+export type Desvio = {
+  centro: string; finalidade: string; gestor: string | null; suplente: string | null; conta: string; descricao: string; orcado: string; realizado: string
+  justificativa: string | null; status: 'pendente' | 'enviada' | 'aceita' | 'devolvida'; comentario: string | null
+}
+
+/** Meses do exercício orçado que já têm realizado, em ordem. */
+export async function mesesRealizados(projeto: string): Promise<string[]> {
+  const { data, error } = await (await criarCliente()).rpc('meses_realizados', { p_projeto: projeto })
+  if (error) throw new Error(error.message)
+  return data as string[]
+}
+
+export async function compararOrcado(versao: string, mes: string, visao: Visao, centro: string | null): Promise<Comparacao[]> {
+  const sb = await criarCliente()
+  return lerTudo<Comparacao>((de, ate) => sb.rpc('orcado_realizado', { p_versao: versao, p_mes: mes, p_visao: visao, p_centro: centro }).range(de, ate).overrideTypes<Comparacao[], { merge: false }>() as never)
+}
+
+export async function listarDesvios(versao: string, mes: string): Promise<Desvio[]> {
+  const sb = await criarCliente()
+  return lerTudo<Desvio>((de, ate) => sb.rpc('listar_desvios', { p_versao: versao, p_mes: mes }).range(de, ate).overrideTypes<Desvio[], { merge: false }>() as never)
+}
+
+export const versaoOriginal = (p: LinhaProjeto) => p.versoes.find((v) => v.tipo === 'original')!
+
+export async function obterCiclo(versao: string): Promise<Ciclo | null> {
+  const { data, error } = await (await criarCliente()).from('ciclos').select('*').eq('versao_id', versao).maybeSingle<Ciclo>()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function resumoOrcamento(versao: string): Promise<ResumoCentro[]> {
+  const sb = await criarCliente()
+  return lerTudo<ResumoCentro>((de, ate) => sb.rpc('resumo_orcamento', { p_versao: versao }).range(de, ate).overrideTypes<ResumoCentro[], { merge: false }>() as never)
+}
+
+/** Eventos do centro de custo, mais os da versão inteira quando `centro` é null. */
+export async function historicoOrcamento(versao: string, centro: string | null, limite: number): Promise<EventoOrcamento[]> {
+  const base = (await criarCliente()).from('orcamento_historico').select('id, conta, evento, novo, comentario, usuario_email, criado_em').eq('versao_id', versao)
+  const { data, error } = await (centro === null ? base.is('centro', null) : base.eq('centro', centro))
+    .order('id', { ascending: false }).limit(limite).returns<EventoOrcamento[]>()
   if (error) throw new Error(error.message)
   return data
 }

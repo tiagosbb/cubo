@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
-import { CADASTROS, type Cadastro } from '@/lib/importacao/cadastros'
+import { CADASTROS, limiteLinhas, type Cadastro } from '@/lib/importacao/cadastros'
 import type { Ocorrencia, Registro } from '@/lib/importacao/validacao'
 import { TabelaRegistros } from './TabelaRegistros'
 
@@ -114,7 +114,7 @@ export function Assistente({ projeto, cadastro, versaoVigente }: Props) {
           <button type="button" className="botao p" disabled={ocupado} onClick={() => seletor.current?.click()}>{ocupado ? 'Lendo…' : 'Escolher arquivo'}</button>
           <input ref={seletor} type="file" accept=".xlsx,.xlsm,.csv" className="escondido" tabIndex={-1} aria-label="Arquivo para importar"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) ler(f) }} />
-          <span className="dica">.xlsx ou .csv, até 4 MB e 20.000 linhas</span>
+          <span className="dica">.xlsx ou .csv, até 4 MB e {fmt(limiteLinhas(cadastro))} linhas</span>
         </div>
       )}
 
@@ -213,7 +213,7 @@ export function Assistente({ projeto, cadastro, versaoVigente }: Props) {
             </>
           )}
           <p className="dica">
-            {versaoVigente ? `Esta carga substitui a versão ${versaoVigente} inteira, não só as linhas do arquivo. ` : ''}
+            {!versaoVigente ? '' : cadastro === 'realizado' ? 'Os meses que estão no arquivo substituem os já importados; os outros meses ficam. ' : `Esta carga substitui a versão ${versaoVigente} inteira, não só as linhas do arquivo. `}
             A carga fica no histórico e pode ser desfeita enquanto o orçamento não estiver congelado.
           </p>
           <div className="entre">

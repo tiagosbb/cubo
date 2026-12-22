@@ -7,6 +7,11 @@ Sistema de orçamento empresarial (SaaS). Este repositório tem o protótipo fun
 - Conta por e-mail e senha, com uma organização por usuário e dados separados por organização.
 - **Abertura de projeto**: entidade, CNPJ (numérico e alfanumérico), CNAE, endereço pelo CEP, data-base e ano orçado. Ao salvar, grava os 120 meses do IPCA (Banco Central, série 433).
 - **Importação** de Excel (.xlsx) e CSV: plano de contas, centros de custo e unidades de negócio. Reconhece as colunas, valida, mostra os erros e só então grava. Cada carga é uma versão da estrutura e pode ser desfeita.
+- **Saldos por centro de custo**: importação do movimento mensal por conta e centro, conferido com o balancete do plano de contas.
+- **Estrutura societária** (projetos de grupo): empresas, investidoras, organograma e participação efetiva por todos os caminhos.
+- **Elaboração**: proposta por centro de custo e conta (realizado de 12 meses corrigido pelo IPCA), grade mensal com distribuição linear, sazonal ou por dias úteis, colagem do Excel e justificativa dos aumentos acima do limite.
+- **Aprovações**: submissão, devolução com comentário, aprovação e congelamento da versão, com histórico.
+- **Orçado x realizado** de custos e despesas: importação mês a mês, comparação por conta, linha gerencial, centro de custo e unidade de negócio, e justificativa dos desvios.
 
 ## Stack
 

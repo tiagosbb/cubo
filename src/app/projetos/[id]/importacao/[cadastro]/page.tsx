@@ -3,15 +3,14 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Assistente } from '@/componentes/Assistente'
 import { Marca } from '@/componentes/Marca'
-import { TabelaRegistros } from '@/componentes/TabelaRegistros'
-import { cargaVigente, obterProjeto } from '@/lib/consultas'
+import { saldo, TabelaRegistros } from '@/componentes/TabelaRegistros'
+import { cargaVigente, lerTudo, obterProjeto, resumoSaldos, TABELAS, type ResumoSaldo } from '@/lib/consultas'
 import { CADASTROS, ehCadastro, type Cadastro } from '@/lib/importacao/cadastros'
 import type { Registro } from '@/lib/importacao/validacao'
 import { criarCliente, exigirSessao } from '@/lib/supabase/servidor'
 
 export const metadata: Metadata = { title: 'Importação' }
 
-const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio' } as const
 const LINHAS_VISIVEIS = 300
 
 export default async function Pagina({ params }: { params: Promise<{ id: string; cadastro: string }> }) {
@@ -24,11 +23,24 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
   const def = CADASTROS[cadastro]
 
   let registros: Registro[] = []
+  let resumo: ResumoSaldo[] = []
+  const finalidades = new Map<string, string>()
   if (vigente) {
-    const { data, error } = await (await criarCliente())
-      .from(TABELAS[cadastro]).select('*').eq('importacao_id', vigente.id).order('codigo').limit(LINHAS_VISIVEIS)
+    const sb = await criarCliente()
+    const mensal = cadastro === 'saldos' || cadastro === 'realizado'
+    const ordem = mensal ? ['conta', 'centro', 'mes'] : ['codigo']
+    const consulta = sb.from(TABELAS[cadastro]).select('*').eq('importacao_id', vigente.id).limit(LINHAS_VISIVEIS)
+    const { data, error } = await ordem.reduce((q, coluna) => q.order(coluna), consulta)
     if (error) throw new Error(error.message)
     registros = data
+    const centros = vigentes.find(([c]) => c === 'centros')?.[1]
+    if (mensal) {
+      resumo = await resumoSaldos(vigente.id)
+      if (centros)
+        for (const c of await lerTudo<{ codigo: string; finalidade: string }>((de, ate) =>
+          sb.from('centros_custo').select('codigo, finalidade').eq('importacao_id', centros.id).order('codigo').range(de, ate)))
+          finalidades.set(c.codigo, c.finalidade)
+    }
   }
 
   return (
@@ -54,13 +66,31 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
               </span>
             </Link>
           ))}
-          {['Saldos por centro de custo', 'Contratos dos CCs', 'Outras dimensões'].map((t) => (
+          {['Contratos dos CCs', 'Outras dimensões'].map((t) => (
             <span className="item" key={t} style={{ color: '#475569' }}><span style={{ width: 16 }} /><span>{t}<small>Em breve</small></span></span>
           ))}
         </nav>
         <div className="principal pilha">
-          {podeEditar && !projeto.versoes.some((v) => v.status === 'congelada') && (
+          {podeEditar && (cadastro === 'realizado' || !projeto.versoes.some((v) => v.status === 'congelada')) && (
             <Assistente key={cadastro} projeto={id} cadastro={cadastro} versaoVigente={vigente?.versao ?? null} />
+          )}
+          {resumo.length > 0 && (
+            <section className="cartao">
+              <h2>Total por centro de custo</h2>
+              <div className="rolagem alta" tabIndex={0}>
+                <table>
+                  <thead><tr><th scope="col">Centro de custo</th><th scope="col" className="num">Contas</th><th scope="col" className="num">Meses</th><th scope="col" className="num">Total (R$)</th></tr></thead>
+                  <tbody>
+                    {resumo.map((r) => (
+                      <tr key={r.centro}>
+                        <td><span className="mono">{r.centro}</span> {finalidades.get(r.centro) ?? '(fora do cadastro vigente)'}</td>
+                        <td className="num">{r.contas}</td><td className="num">{r.meses}</td><td className="num">{saldo(r.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           )}
           {vigente && (
             <section className="cartao">
