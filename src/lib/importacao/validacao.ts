@@ -22,7 +22,8 @@ export type Saldo = {
   /** Linha do arquivo; em linhas somadas, a primeira. */
   linha: number; conta: string; centro: string; mes: string; empresa: string | null; unidade: string | null; valor: string
 }
-export type Registro = Conta | Centro | Unidade | Saldo
+export type Cargo = { codigo: string; nome: string }
+export type Registro = Conta | Centro | Unidade | Cargo | Saldo
 
 export type ContaVigente = Pick<Conta, 'codigo' | 'analitica' | 'natureza' | 'grupo' | 'saldo_corrente'>
 
@@ -66,7 +67,7 @@ export function validar(cadastro: Cadastro, linhas: Linha[], mapa: Mapeamento, c
     if (campos.every((c) => get(c.chave).texto === '')) continue
     total++
     const problema = primeiroProblema(campos, get)
-    const codigo = get('codigo').texto
+    const codigo = codigoDe(cadastro, get)
     if (problema) {
       oc.push({ tipo: 'erro', linha: l.n, ...problema })
     } else if (cadastro === 'saldos' || cadastro === 'realizado') {
@@ -79,13 +80,17 @@ export function validar(cadastro: Cadastro, linhas: Linha[], mapa: Mapeamento, c
     }
   }
 
-  const validadores = { contas: validarContas, centros: validarCentros, unidades: validarUnidades, saldos: validarSaldos, realizado: validarRealizado }
+  const validadores = { contas: validarContas, centros: validarCentros, unidades: validarUnidades, cargos: validarCargos, saldos: validarSaldos, realizado: validarRealizado }
   const registros = validadores[cadastro](brutos, ctx, oc)
 
   oc.sort((a, b) => Number(a.tipo === 'aviso') - Number(b.tipo === 'aviso') || (a.linha ?? 0) - (b.linha ?? 0))
   const erros = oc.filter((o) => o.tipo === 'erro').length
   return { total, registros, ocorrencias: oc, erros, avisos: oc.length - erros }
 }
+
+const codigoDe = (cadastro: Cadastro, get: Bruto['get']) => get('codigo').texto || (cadastro === 'cargos' ? get('nome').texto : '')
+
+const validarCargos = (brutos: Bruto[]): Cargo[] => brutos.map((b) => ({ codigo: codigoDe('cargos', b.get), nome: b.get('nome').texto }))
 
 function primeiroProblema(campos: (typeof CADASTROS)[Cadastro]['campos'], get: Bruto['get']) {
   for (const c of campos) {

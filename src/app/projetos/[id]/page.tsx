@@ -7,7 +7,7 @@ import { cargaVigente, listarEmpresas, obterIpca, obterProjeto } from '@/lib/con
 import { acumulado12Meses, acumuladoPorAno, MESES_IPCA } from '@/lib/dominio/ipca'
 import { formatarData, formatarDataHora, formatarPercentual } from '@/lib/dominio/projeto'
 import { CADASTROS, ESTRUTURA } from '@/lib/importacao/cadastros'
-import { exigirSessao } from '@/lib/supabase/servidor'
+import { exigirControle } from '@/lib/supabase/servidor'
 import { buscarIpcaNovamente } from '../acoes'
 
 export const metadata: Metadata = { title: 'Abertura de projeto' }
@@ -17,7 +17,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ salvo?: 
 export default async function Pagina({ params, searchParams }: Props) {
   const { id } = await params
   const { salvo } = await searchParams
-  const { podeEditar } = await exigirSessao()
+  const { podeEditar } = await exigirControle(id)
   const projeto = await obterProjeto(id)
   const carga = await obterIpca(id)
   const ipca = carga?.data_base === projeto.data_base ? carga : null
@@ -47,7 +47,7 @@ export default async function Pagina({ params, searchParams }: Props) {
               <Marca feita={!!imp} />
               <span>
                 <Link href={`/projetos/${id}/importacao/${c}`}>{CADASTROS[c].titulo}</Link>
-                {imp ? `: ${imp.linhas_validas.toLocaleString('pt-BR')} importados` : c === 'saldos' ? ': opcional, para partir do realizado do ano anterior' : ': não importado'}
+                {imp ? `: ${imp.linhas_validas.toLocaleString('pt-BR')} importados` : c === 'saldos' ? ': opcional, para partir do realizado do ano anterior' : c === 'cargos' ? ': opcional, para orçar a folha pelo quadro de pessoal' : ': não importado'}
               </span>
             </li>
           ))}

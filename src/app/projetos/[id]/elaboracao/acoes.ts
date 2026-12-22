@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { ciclosParaAviso, enviarEmails, textoDoAviso } from '@/lib/email'
 import { criarCliente, mensagemDoBanco } from '@/lib/supabase/servidor'
 
 type Resposta = { erro?: string }
@@ -59,4 +60,31 @@ export async function congelarVersao(projeto: string, versao: string, congelar: 
   const c = Comentario.safeParse(comentario)
   if (!c.success) return { erro: c.error.issues[0].message }
   return chamar(projeto, 'congelar_versao', { p_versao: Id.parse(versao), p_congelar: congelar === true, p_comentario: c.data })
+}
+
+const Quadro = z
+  .array(z.object({ cargo: z.string().min(1).max(200), quantidades: z.array(z.number().int().min(0).max(100_000)).length(12) }))
+  .max(5000)
+
+export async function salvarQuadro(projeto: string, versao: string, centro: string, linhas: z.input<typeof Quadro>): Promise<Resposta> {
+  const d = Quadro.safeParse(linhas)
+  if (!d.success) return { erro: 'Informe quantidades inteiras, de 0 a 100.000.' }
+  return chamar(projeto, 'salvar_quadro', { p_versao: Id.parse(versao), p_centro: Centro.parse(centro), p_linhas: d.data })
+}
+
+type Aviso = { id: number; email: string; centros: string[] }
+
+/** Convida e avisa por e-mail os gestores com centros abertos. */
+export async function avisarGestores(projeto: string, versao: string): Promise<{ erro?: string; enviados?: number; falhas?: string[] }> {
+  const dados = await ciclosParaAviso(Id.parse(projeto), Id.parse(versao))
+  if ('erro' in dados) return dados
+  const sb = await criarCliente()
+  const { data, error } = await sb.rpc('reservar_avisos', { p_versao: versao })
+  if (error) return { erro: mensagemDoBanco(error) }
+  const avisos = data as Aviso[]
+  const falhas = await enviarEmails(avisos.map((a) => ({ chave: a.id, para: a.email, ...textoDoAviso(dados, a.centros) })))
+  const { error: fim } = await sb.rpc('concluir_avisos', { p_enviados: avisos.filter((a) => !falhas.has(a.id)).map((a) => a.id), p_falhas: [...falhas] })
+  if (fim) console.error('Avisos enviados, mas sem registro do resultado:', fim)
+  revalidatePath(`/projetos/${projeto}/elaboracao`)
+  return { enviados: avisos.length - falhas.size, falhas: avisos.filter((a) => falhas.has(a.id)).map((a) => a.email) }
 }

@@ -1,36 +1,40 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { Grade, type LinhaGrade } from '@/componentes/Grade'
-import { contasOrcaveis, historicoOrcamento, linhasDoCentro, obterCiclo, obterProjeto, versaoOriginal } from '@/lib/consultas'
+import { Quadro } from '@/componentes/Quadro'
+import { contasOrcaveis, historicoOrcamento, lerQuadro, linhasDoCentro, listarCargos, obterCiclo, obterProjeto, versaoOriginal } from '@/lib/consultas'
 import { editavel, paraCentavos, STATUS, type Status } from '@/lib/dominio/orcamento'
 import { formatarData, formatarDataHora } from '@/lib/dominio/projeto'
 import { criarCliente, exigirSessao } from '@/lib/supabase/servidor'
 
 export const metadata: Metadata = { title: 'Elaboração do centro de custo' }
 
-type Centro = { centro: string; finalidade: string; gestor: string | null; suplente: string | null; status: Status }
+type Centro = { centro: string; finalidade: string; gestor: string | null; suplente: string | null; status: Status; folha_pendente: boolean; folha_em: string | null }
 
 export default async function Pagina({ params }: { params: Promise<{ id: string; centro: string }> }) {
   const p = await params
   const codigo = decodeURIComponent(p.centro)
-  const { podeEditar, email } = await exigirSessao()
+  const { podeEditar, email, perfil } = await exigirSessao()
   const projeto = await obterProjeto(p.id)
   const versao = versaoOriginal(projeto)
   const ciclo = await obterCiclo(versao.id)
   if (!ciclo) notFound()
   const sb = await criarCliente()
-  const { data: centro, error } = await sb.from('orcamento_centros').select('centro, finalidade, gestor, suplente, status')
+  const { data: centro, error } = await sb.from('orcamento_centros').select('centro, finalidade, gestor, suplente, status, folha_pendente, folha_em')
     .eq('versao_id', versao.id).eq('centro', codigo).maybeSingle<Centro>()
   if (error) throw new Error(error.message)
   if (!centro) notFound()
 
   const meu = [centro.gestor, centro.suplente].some((g) => g?.toLowerCase() === email.toLowerCase())
+  if (perfil === 'rh' && !meu) redirect(`/projetos/${p.id}/folha`)
   const edita = versao.status === 'em_elaboracao' && editavel(centro.status) && (podeEditar || meu)
-  const [linhas, contas, historico] = await Promise.all([
+  const [linhas, contas, historico, quadro, cargos] = await Promise.all([
     linhasDoCentro(versao.id, codigo),
-    edita ? contasOrcaveis(ciclo.contas_id) : [],
+    edita ? contasOrcaveis(versao.id) : [],
     historicoOrcamento(versao.id, codigo, 100),
+    lerQuadro(versao.id, codigo),
+    edita ? listarCargos(p.id) : [],
   ])
   const devolucao = centro.status === 'devolvido' || centro.status === 'em_preenchimento' ? historico.find((h) => h.evento === 'devolver') : undefined
   const grade: LinhaGrade[] = linhas.map((l) => ({
@@ -56,6 +60,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
         <p className="aviso atencao"><strong>Devolvido por {devolucao.usuario_email} em {formatarDataHora(devolucao.criado_em)}:</strong> {devolucao.comentario}</p>
       )}
       <Grade
+        key={centro.folha_em ?? 'sem-folha'}
         projeto={p.id}
         versao={versao.id}
         centro={centro.centro}
@@ -67,6 +72,18 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
         contas={contas}
         edita={edita}
       />
+      {(quadro.length > 0 || edita) && (
+        <Quadro
+          projeto={p.id}
+          versao={versao.id}
+          centro={centro.centro}
+          inicio={ciclo.inicio}
+          linhas={quadro}
+          cargos={cargos}
+          edita={edita}
+          situacao={quadro.length === 0 ? null : centro.folha_pendente ? 'pendente' : centro.folha_em}
+        />
+      )}
     </>
   )
 }

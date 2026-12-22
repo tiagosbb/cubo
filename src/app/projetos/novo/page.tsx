@@ -10,7 +10,7 @@ export default async function Pagina() {
   const sessao = await exigirSessao()
   if (!sessao.podeEditar) redirect('/')
   return (
-    <Casca email={sessao.email} organizacao={sessao.tenant.nome}>
+    <Casca email={sessao.email} organizacao={sessao.tenant.nome} perfil={sessao.perfil}>
       <FormularioProjeto>
         <section className="cartao escuro">
           <h2>Ao salvar</h2>

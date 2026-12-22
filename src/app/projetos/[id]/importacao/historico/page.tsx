@@ -5,13 +5,13 @@ import { BotaoAcao } from '@/componentes/BotaoAcao'
 import { listarCargas } from '@/lib/consultas'
 import { formatarDataHora } from '@/lib/dominio/projeto'
 import { CADASTROS } from '@/lib/importacao/cadastros'
-import { exigirSessao } from '@/lib/supabase/servidor'
+import { exigirControle } from '@/lib/supabase/servidor'
 
 export const metadata: Metadata = { title: 'Histórico de cargas' }
 
 export default async function Pagina({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { podeEditar } = await exigirSessao()
+  const { podeEditar } = await exigirControle(id)
   const cargas = await listarCargas(id)
   const vigentes = new Map<string, number>()
   for (const c of cargas) if (c.status === 'confirmada') vigentes.set(c.cadastro, Math.max(c.versao, vigentes.get(c.cadastro) ?? 0))

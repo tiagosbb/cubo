@@ -1,12 +1,14 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { AvisarGestores } from '@/componentes/AvisarGestores'
 import { FormularioCiclo } from '@/componentes/FormularioCiclo'
 import { Marca } from '@/componentes/Marca'
-import { cargaVigente, obterCiclo, obterIpca, obterProjeto, resumoOrcamento, versaoOriginal } from '@/lib/consultas'
+import { cargaVigente, obterCiclo, obterIpca, obterProjeto, resumoOrcamento, ultimosAvisos, versaoOriginal } from '@/lib/consultas'
 import { somarMeses } from '@/lib/dominio/ipca'
-import { excede, exibir, paraCentavos, somar, STATUS, variacao, type Status } from '@/lib/dominio/orcamento'
+import { editavel, excede, exibir, paraCentavos, somar, STATUS, variacao, type Status } from '@/lib/dominio/orcamento'
 import { formatarData, formatarDataHora, formatarPercentual, SIGLA_UNIDADE } from '@/lib/dominio/projeto'
 import { CADASTROS, type Cadastro } from '@/lib/importacao/cadastros'
+import { emailConfigurado } from '@/lib/email'
 import { exigirSessao } from '@/lib/supabase/servidor'
 
 export const metadata: Metadata = { title: 'Elaboração' }
@@ -21,6 +23,8 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
   const ciclo = await obterCiclo(versao.id)
   const cargas = Object.fromEntries(await Promise.all((['contas', 'centros', 'saldos'] as Cadastro[]).map(async (c) => [c, await cargaVigente(id, c)] as const)))
   const inicio = `${projeto.ano_orcamento}-${String(projeto.inicio_exercicio).padStart(2, '0')}-01`
+
+  const avisos = podeEditar && ciclo ? await ultimosAvisos(versao.id) : []
 
   if (!ciclo) {
     const ipca = await obterIpca(id)
@@ -68,7 +72,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
         <span className={`etiqueta ${atrasado && emElaboracao ? 'vermelho' : 'amarelo'}`}>Prazo {formatarData(ciclo.prazo)}</span>
         {!emElaboracao && <span className="etiqueta verde">Versão congelada</span>}
       </Cabecalho>
-      {mudou.length > 0 && emElaboracao && (
+      {podeEditar && mudou.length > 0 && emElaboracao && (
         <p className="aviso atencao">A estrutura mudou depois da abertura do ciclo ({mudou.join(', ')}). Salve as alterações do ciclo, no fim da página, para usar os dados novos.</p>
       )}
       <div className="linha">
@@ -92,6 +96,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
               </tr>
             </thead>
             <tbody>
+              {centros.length === 0 && <tr><td colSpan={8}>Nenhum centro de custo sob sua responsabilidade.</td></tr>}
               {centros.map((c) => (
                 <tr key={c.centro}>
                   <td><Link href={`/projetos/${id}/elaboracao/${encodeURIComponent(c.centro)}`}><span className="mono">{c.centro}</span> {c.finalidade}</Link></td>
@@ -115,6 +120,10 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
           </table>
         </div>
       </section>
+      {podeEditar && emElaboracao && (
+        <AvisarGestores projeto={id} versao={versao.id} configurado={emailConfigurado()} avisos={avisos}
+          centros={centros.filter((c) => editavel(c.status)).map((c) => ({ centro: `${c.centro} ${c.finalidade}`, pessoas: [c.gestor, c.suplente].filter((g): g is string => !!g) }))} />
+      )}
       <section className="cartao">
         <h2>Ciclo</h2>
         <p>

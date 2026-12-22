@@ -10,6 +10,7 @@ export default async function Layout({ children, params }: { children: React.Rea
     <Casca
       email={sessao.email}
       organizacao={sessao.tenant.nome}
+      perfil={sessao.perfil}
       projetoId={p.id}
       topo={
         <>

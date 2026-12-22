@@ -1,7 +1,7 @@
-export type Cadastro = 'contas' | 'centros' | 'unidades' | 'saldos' | 'realizado'
+export type Cadastro = 'contas' | 'centros' | 'unidades' | 'cargos' | 'saldos' | 'realizado'
 
 /** Cadastros que formam a estrutura do projeto; o realizado chega depois, mês a mês. */
-export const ESTRUTURA: Cadastro[] = ['contas', 'centros', 'unidades', 'saldos']
+export const ESTRUTURA: Cadastro[] = ['contas', 'centros', 'unidades', 'cargos', 'saldos']
 
 export type Campo = {
   chave: string
@@ -109,6 +109,19 @@ export const CADASTROS: Record<Cadastro, DefCadastro> = {
       { chave: 'segmento', rotulo: 'Segmento (CPC 22)', ajuda: 'Segmento operacional divulgado.',
         sinonimos: ['segmento', 'segmento cpc 22', 'segmento operacional', 'segmento ifrs 8'],
         exemplos: ['Comércio', 'Comércio', 'Serviços'] },
+    ],
+  },
+  cargos: {
+    titulo: 'Cargos',
+    singular: 'cargo',
+    plural: 'cargos',
+    campos: [
+      { chave: 'nome', rotulo: 'Cargo', obrigatorio: true, ajuda: 'Nome do cargo. Os salários não entram aqui: o RH/DP informa na tela da Folha.',
+        sinonimos: ['cargo', 'nome', 'nome do cargo', 'descricao', 'descricao do cargo', 'funcao', 'titulo'],
+        exemplos: ['Analista financeiro', 'Coordenador de TI', 'Gerente comercial'] },
+      { chave: 'codigo', rotulo: 'Código', codigo: true, ajuda: 'Código do cargo na folha. Se ficar vazio, vale o nome.',
+        sinonimos: ['codigo', 'cod', 'cod cargo', 'codigo do cargo', 'codigo cargo'],
+        exemplos: ['101', '102', '103'] },
     ],
   },
   saldos: {

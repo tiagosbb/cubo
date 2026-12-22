@@ -45,3 +45,9 @@ export async function criarOrganizacao(_: EstadoForm, form: FormData): Promise<E
   if (error) return { erro: mensagemDoBanco(error) }
   redirect('/projetos/novo')
 }
+
+export async function aceitarConvite(_: EstadoForm, form: FormData): Promise<EstadoForm> {
+  const { error } = await (await criarCliente()).rpc('aceitar_convite', { p_tenant: z.uuid().parse(form.get('tenant')) })
+  if (error) return { erro: mensagemDoBanco(error) }
+  redirect('/')
+}

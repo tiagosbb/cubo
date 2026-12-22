@@ -4,13 +4,13 @@ import { Societaria } from '@/componentes/Societaria'
 import { listarEmpresas, obterProjeto } from '@/lib/consultas'
 import { formatarCnpj } from '@/lib/dominio/cnpj'
 import { montarOrganograma } from '@/lib/dominio/societaria'
-import { exigirSessao } from '@/lib/supabase/servidor'
+import { exigirControle } from '@/lib/supabase/servidor'
 
 export const metadata: Metadata = { title: 'Estrutura societária' }
 
 export default async function Pagina({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { podeEditar } = await exigirSessao()
+  const { podeEditar } = await exigirControle(id)
   const projeto = await obterProjeto(id)
   if (projeto.tipo_entidade === 'empresa')
     return (

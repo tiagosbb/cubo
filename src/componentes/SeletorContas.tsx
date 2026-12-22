@@ -38,9 +38,9 @@ export function SeletorContas({ contas, linhas, aoMarcar }: Props) {
           <div className="lista">
             {achadas.slice(0, VISIVEIS).map((c) => {
               const linha = marcadas.get(c.codigo)
-              const fixa = linha !== undefined && (linha.realizado !== 0 || linha.proposta !== 0)
+              const fixa = linha !== undefined && (linha.folha || linha.realizado !== 0 || linha.proposta !== 0)
               return (
-                <label key={c.codigo} title={fixa ? 'Tem realizado do ano anterior e não sai da matriz.' : undefined}>
+                <label key={c.codigo} title={fixa ? 'Calculada pela folha ou com realizado do ano anterior: não sai da matriz.' : undefined}>
                   <input type="checkbox" checked={linha !== undefined} disabled={fixa} onChange={(e) => mudar(c.codigo, e.target.checked)} />
                   <span>
                     <span className="mono">{c.codigo}</span> {c.descricao}

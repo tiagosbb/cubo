@@ -151,6 +151,7 @@ textarea { font: inherit; }
 .seletor summary { cursor: pointer; font-weight: 600; }
 .seletor .lista { max-height: 320px; overflow-y: auto; margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 16px; }
 .seletor .lista label { display: flex; align-items: center; gap: 10px; min-height: 36px; overflow-wrap: anywhere; }
+.quantidade { width: 64px; }
 .fatia { min-height: 36px; padding: 0 14px; }
 .fatia[aria-current] { background: var(--noite); border-color: var(--noite); color: #fff; }
 .historico { list-style: none; margin: 0 !important; padding: 0 !important; display: flex; flex-direction: column; gap: 12px; }

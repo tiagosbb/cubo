@@ -2,7 +2,7 @@ import { contasOrcaveis, linhasDoCentro, obterCiclo, obterProjeto, versaoOrigina
 import { mesesDoExercicio, paraCentavos } from '@/lib/dominio/orcamento'
 import { ErroImportacao, lerArquivo, LIMITE_BYTES } from '@/lib/importacao/leitor'
 import { gerarMatriz, lerMatriz } from '@/lib/importacao/matriz'
-import { obterSessao } from '@/lib/supabase/servidor'
+import { criarCliente, obterSessao } from '@/lib/supabase/servidor'
 
 type Contexto = { params: Promise<{ id: string; centro: string }> }
 
@@ -13,7 +13,10 @@ async function carregar({ params }: Contexto) {
   if (!(await obterSessao())?.tenant) return null
   const versao = versaoOriginal(await obterProjeto(id))
   const ciclo = await obterCiclo(versao.id)
-  return ciclo && { versao, ciclo, centro: decodeURIComponent(centro), contas: await contasOrcaveis(ciclo.contas_id) }
+  const codigo = decodeURIComponent(centro)
+  const { data: visivel, error } = await (await criarCliente()).from('orcamento_centros').select('centro').eq('versao_id', versao.id).eq('centro', codigo).maybeSingle()
+  if (error) throw new Error(error.message)
+  return ciclo && visivel && { versao, ciclo, centro: codigo, contas: await contasOrcaveis(versao.id) }
 }
 
 /** Planilha do centro de custo, com as contas já marcadas e os valores gravados. */

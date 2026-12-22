@@ -3,14 +3,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { salvarOrcamento, submeterCentro } from '@/app/projetos/[id]/elaboracao/acoes'
 import {
-  distribuir, editar, excede, exibir, lerCelula, mesesDoExercicio, METODOS_DISTRIBUICAO, paraDecimal, somar, variacao, type Distribuicao, type Unidade,
+  distribuir, excede, exibir, lerCelula, mesesDoExercicio, METODOS_DISTRIBUICAO, paraDecimal, somar, variacao, type Distribuicao, type Unidade,
 } from '@/lib/dominio/orcamento'
 import { normalizar } from '@/lib/importacao/cadastros'
 import type { LinhaMatriz } from '@/lib/importacao/matriz'
+import { Celula } from './Celula'
 import { SeletorContas } from './SeletorContas'
 
 export type LinhaGrade = {
-  conta: string; descricao: string; realizado_meses: number[]; realizado: number; proposta: number; meses: number[]; justificativa: string
+  conta: string; descricao: string; realizado_meses: number[]; realizado: number; proposta: number; meses: number[]; justificativa: string; folha: boolean
 }
 type Props = {
   projeto: string; versao: string; centro: string; ano: number; inicio: string; limite: number
@@ -81,6 +82,7 @@ export function Grade({ projeto, versao, centro, ano, inicio, limite, historico,
       const ruim = valores.indexOf(null)
       if (ruim >= 0) return setMensagem({ tipo: 'falha', texto: `"${celulas[ruim]}" não é um número. Nada foi colado.` })
       if (c0 < 0 && celulas.length > 1) return setMensagem({ tipo: 'falha', texto: 'No orçado anual, cole só uma coluna. Para colar os meses, comece no primeiro mês.' })
+      if (linha.folha) return setMensagem({ tipo: 'falha', texto: `A conta ${linha.conta} é calculada pela folha e não aceita valores colados. Nada foi colado.` })
       mudancas.set(linha.conta, (l) => valores.reduce<LinhaGrade>((x, v, j) => escrever(x, c0 + j, v!), l))
     }
     ;(e.target as HTMLElement).blur()
@@ -133,7 +135,7 @@ export function Grade({ projeto, versao, centro, ano, inicio, limite, historico,
   }
   const linhaVazia = (codigo: string): LinhaGrade => ({
     conta: codigo, descricao: contas.find((c) => c.codigo === codigo)?.descricao ?? '', realizado: 0, proposta: 0,
-    realizado_meses: Array(12).fill(0), meses: Array(12).fill(0), justificativa: '',
+    realizado_meses: Array(12).fill(0), meses: Array(12).fill(0), justificativa: '', folha: false,
   })
 
   /** A planilha marca as contas que traz e troca os valores delas; as outras ficam como estão. */
@@ -149,9 +151,12 @@ export function Grade({ projeto, versao, centro, ano, inicio, limite, historico,
         const r = await fetch(planilha, { method: 'POST', body: corpo })
         const d: { linhas?: LinhaMatriz[]; erro?: string } = await r.json()
         if (!d.linhas) return setMensagem({ tipo: 'falha', texto: d.erro ?? 'Não foi possível ler a planilha.' })
-        const novas = new Map(d.linhas.map((l) => [l.conta, l]))
+        // As contas da folha não mudam pela planilha.
+        const daFolha = new Set(linhas.filter((l) => l.folha).map((l) => l.conta))
+        const lidas = d.linhas.filter((l) => !daFolha.has(l.conta))
+        const novas = new Map(lidas.map((l) => [l.conta, l]))
         const atuais = new Set(linhas.map((l) => l.conta))
-        setLinhas([...linhas, ...d.linhas.filter((l) => !atuais.has(l.conta)).map((l) => linhaVazia(l.conta))].map((l) => ({ ...l, ...novas.get(l.conta) })).sort(porConta))
+        setLinhas([...linhas, ...lidas.filter((l) => !atuais.has(l.conta)).map((l) => linhaVazia(l.conta))].map((l) => ({ ...l, ...novas.get(l.conta) })).sort(porConta))
         setAlteradas(new Set([...alteradas, ...novas.keys()]))
         setDesmarcadas(new Set([...desmarcadas].filter((c) => !novas.has(c))))
         setMensagem({ tipo: 'ok', texto: `${novas.size === 1 ? '1 conta carregada' : `${novas.size} contas carregadas`} da planilha. Confira os valores e salve.` })
@@ -240,11 +245,11 @@ const LinhaDaGrade = memo(function LinhaDaGrade({ l, indice, meses, limite, hist
   const orcado = somar(l.meses)
   const acima = historico && excede(orcado, l.proposta, limite)
   const celula = (coluna: number, valor: number, rotulo: string) => (
-    <Celula linha={indice} coluna={coluna} valor={valor} edita={edita} rotulo={`${l.descricao}, ${rotulo}`} aoMudar={(v) => aoEditar(l.conta, coluna, v)} />
+    <Celula linha={indice} coluna={coluna} valor={valor} edita={edita && !l.folha} rotulo={`${l.descricao}, ${rotulo}`} aoMudar={(v) => aoEditar(l.conta, coluna, v)} />
   )
   return (
     <tr className={acima && !l.justificativa.trim() ? 'acima' : undefined}>
-      <th scope="row">{l.descricao}<small className="mono">{l.conta}</small></th>
+      <th scope="row">{l.descricao}<small><span className="mono">{l.conta}</span>{l.folha && ' · calculada pelo RH/DP'}</small></th>
       {historico && <><td className="num">{exibir(l.realizado, unidade)}</td><td className="num">{exibir(l.proposta, unidade)}</td></>}
       <td>{celula(-1, orcado, 'orçado anual')}</td>
       {historico && <td className={`num${acima ? ' acima-limite' : ''}`}>{variacao(orcado, l.proposta)}</td>}
@@ -257,32 +262,3 @@ const LinhaDaGrade = memo(function LinhaDaGrade({ l, indice, meses, limite, hist
     </tr>
   )
 })
-
-type PropsCelula = { linha: number; coluna: number; valor: number; edita: boolean; rotulo: string; aoMudar: (v: number) => void }
-
-function Celula({ linha, coluna, valor, edita, rotulo, aoMudar }: PropsCelula) {
-  const [texto, setTexto] = useState<string | null>(null)
-  const invalido = texto !== null && lerCelula(texto, unidade) === null
-  const concluir = () => {
-    const novo = texto === null ? null : lerCelula(texto, unidade)
-    setTexto(null)
-    // Só grava se o texto mudou: abrir e sair da célula não altera o valor nem a distribuição.
-    if (novo !== null && texto !== editar(valor, unidade)) aoMudar(novo)
-  }
-  return (
-    <input
-      className={`celula${coluna < 0 ? ' anual' : ''}`}
-      inputMode="decimal"
-      data-linha={linha}
-      data-coluna={coluna}
-      aria-label={rotulo}
-      aria-invalid={invalido}
-      disabled={!edita}
-      value={texto ?? exibir(valor, unidade)}
-      onFocus={(e) => { setTexto(editar(valor, unidade)); const alvo = e.currentTarget; requestAnimationFrame(() => { if (document.activeElement === alvo) alvo.select() }) }}
-      onChange={(e) => setTexto(e.target.value)}
-      onBlur={concluir}
-      onKeyDown={(e) => { if (e.key === 'Escape') setTexto(editar(valor, unidade)) }}
-    />
-  )
-}

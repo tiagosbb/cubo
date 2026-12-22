@@ -23,7 +23,7 @@ export type Carga = {
   desfeita_por_email: string | null; desfeita_em: string | null
 }
 
-export const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio', saldos: 'saldos_cc', realizado: 'saldos_cc' } as const
+export const TABELAS = { contas: 'contas', centros: 'centros_custo', unidades: 'unidades_negocio', cargos: 'cargos', saldos: 'saldos_cc', realizado: 'saldos_cc' } as const
 
 export const obterProjeto = cache(async (id: string): Promise<LinhaProjeto> => {
   if (!z.uuid().safeParse(id).success) notFound()
@@ -152,19 +152,61 @@ export async function resumoOrcamento(versao: string): Promise<ResumoCentro[]> {
 
 export type LinhaOrcamento = {
   conta: string; descricao: string; realizado_meses: number[]; realizado: number; proposta: number; meses: number[]; justificativa: string | null
+  /** Calculada pela folha: o gestor vê, mas não altera. */
+  folha: boolean
 }
 
 export async function linhasDoCentro(versao: string, centro: string): Promise<LinhaOrcamento[]> {
   const sb = await criarCliente()
-  return lerTudo<LinhaOrcamento>((de, ate) => sb.from('orcamento_linhas').select('conta, descricao, realizado_meses, realizado, proposta, meses, justificativa')
+  return lerTudo<LinhaOrcamento>((de, ate) => sb.from('orcamento_linhas').select('conta, descricao, realizado_meses, realizado, proposta, meses, justificativa, folha')
     .eq('versao_id', versao).eq('centro', centro).order('conta').range(de, ate).returns<LinhaOrcamento[]>())
 }
 
 /** Contas que podem entrar na matriz: analíticas de custo ou despesa, e as que vieram sem grupo. */
-export async function contasOrcaveis(importacao: string): Promise<{ codigo: string; descricao: string }[]> {
+export async function contasOrcaveis(versao: string): Promise<{ codigo: string; descricao: string }[]> {
   const sb = await criarCliente()
-  return lerTudo((de, ate) => sb.from('contas').select('codigo, descricao')
-    .eq('importacao_id', importacao).eq('analitica', true).or('grupo.in.(custo,despesa),grupo.is.null').order('codigo').range(de, ate))
+  return lerTudo((de, ate) => sb.rpc('contas_orcaveis', { p_versao: versao }).range(de, ate))
+}
+
+export async function listarCargos(projeto: string): Promise<{ codigo: string; nome: string }[]> {
+  const sb = await criarCliente()
+  return lerTudo((de, ate) => sb.rpc('listar_cargos', { p_projeto: projeto }).range(de, ate))
+}
+
+export type Aviso = { email: string; enviado: boolean | null; criado_em: string }
+
+/** O aviso mais recente de cada pessoa neste ciclo. */
+export async function ultimosAvisos(versao: string): Promise<Aviso[]> {
+  const sb = await criarCliente()
+  const todos = await lerTudo<Aviso>((de, ate) => sb.from('avisos').select('email, enviado, criado_em').eq('versao_id', versao).order('id').range(de, ate).returns<Aviso[]>())
+  return [...new Map(todos.map((a) => [a.email, a])).values()]
+}
+
+export type LinhaQuadro = { centro: string; cargo: string; nome: string; quantidades: number[] }
+
+/** Quadro de pessoal de um centro de custo, ou de todos os que o usuário vê. */
+export async function lerQuadro(versao: string, centro?: string): Promise<LinhaQuadro[]> {
+  const sb = await criarCliente()
+  return lerTudo<LinhaQuadro>((de, ate) => {
+    const q = sb.from('quadro').select('centro, cargo, nome, quantidades').eq('versao_id', versao)
+    return (centro === undefined ? q : q.eq('centro', centro)).order('centro').order('nome').order('cargo').range(de, ate).returns<LinhaQuadro[]>()
+  })
+}
+
+export type ParametrosFolha = {
+  encargos: number; reajuste: number; mes_reajuste: number
+  conta_salarios: string; conta_provisoes: string; conta_encargos: string; conta_beneficios: string
+}
+export type ValorCargo = { cargo: string; salario: number; beneficios: number }
+
+export async function lerFolha(versao: string): Promise<{ parametros: ParametrosFolha | null; valores: ValorCargo[] }> {
+  const sb = await criarCliente()
+  const [{ data: parametros, error }, valores] = await Promise.all([
+    sb.from('folha_parametros').select('encargos, reajuste, mes_reajuste, conta_salarios, conta_provisoes, conta_encargos, conta_beneficios').eq('versao_id', versao).maybeSingle<ParametrosFolha>(),
+    lerTudo<ValorCargo>((de, ate) => sb.from('folha_cargos').select('cargo, salario, beneficios').eq('versao_id', versao).order('cargo').range(de, ate).returns<ValorCargo[]>()),
+  ])
+  if (error) throw new Error(error.message)
+  return { parametros, valores }
 }
 
 /** Eventos do centro de custo, mais os da versão inteira quando `centro` é null. */
