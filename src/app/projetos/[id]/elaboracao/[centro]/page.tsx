@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Grade, type LinhaGrade } from '@/componentes/Grade'
-import { historicoOrcamento, lerTudo, obterCiclo, obterProjeto, versaoOriginal } from '@/lib/consultas'
+import { contasOrcaveis, historicoOrcamento, linhasDoCentro, obterCiclo, obterProjeto, versaoOriginal } from '@/lib/consultas'
 import { editavel, paraCentavos, STATUS, type Status } from '@/lib/dominio/orcamento'
 import { formatarData, formatarDataHora } from '@/lib/dominio/projeto'
 import { criarCliente, exigirSessao } from '@/lib/supabase/servidor'
@@ -10,7 +10,6 @@ import { criarCliente, exigirSessao } from '@/lib/supabase/servidor'
 export const metadata: Metadata = { title: 'Elaboração do centro de custo' }
 
 type Centro = { centro: string; finalidade: string; gestor: string | null; suplente: string | null; status: Status }
-type Linha = { conta: string; descricao: string; realizado_meses: number[]; realizado: number; proposta: number; meses: number[]; justificativa: string | null }
 
 export default async function Pagina({ params }: { params: Promise<{ id: string; centro: string }> }) {
   const p = await params
@@ -29,12 +28,8 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
   const meu = [centro.gestor, centro.suplente].some((g) => g?.toLowerCase() === email.toLowerCase())
   const edita = versao.status === 'em_elaboracao' && editavel(centro.status) && (podeEditar || meu)
   const [linhas, contas, historico] = await Promise.all([
-    lerTudo<Linha>((de, ate) => sb.from('orcamento_linhas').select('conta, descricao, realizado_meses, realizado, proposta, meses, justificativa')
-      .eq('versao_id', versao.id).eq('centro', codigo).order('conta').range(de, ate).returns<Linha[]>()),
-    edita
-      ? lerTudo<{ codigo: string; descricao: string }>((de, ate) => sb.from('contas').select('codigo, descricao')
-          .eq('importacao_id', ciclo.contas_id).eq('analitica', true).or('grupo.in.(custo,despesa),grupo.is.null').order('codigo').range(de, ate))
-      : [],
+    linhasDoCentro(versao.id, codigo),
+    edita ? contasOrcaveis(ciclo.contas_id) : [],
     historicoOrcamento(versao.id, codigo, 100),
   ])
   const devolucao = centro.status === 'devolvido' || centro.status === 'em_preenchimento' ? historico.find((h) => h.evento === 'devolver') : undefined
@@ -67,7 +62,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
         ano={projeto.ano_orcamento}
         inicio={ciclo.inicio}
         limite={ciclo.limite_variacao}
-        unidade={projeto.unidade_monetaria}
+        historico={ciclo.saldos_id !== null}
         linhas={grade}
         contas={contas}
         edita={edita}

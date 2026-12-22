@@ -20,13 +20,14 @@ async function chamar(projeto: string, funcao: string, parametros: Record<string
 
 const Abertura = z.object({
   prazo: z.iso.date('Informe o prazo.'),
+  historico: z.boolean(),
   limite: z.string().transform((t) => Number(t.replace('%', '').replace(',', '.').trim() || NaN)).pipe(z.number('Informe o limite em %.').min(0).max(100, 'O limite vai até 100%.')),
 })
 
 export async function abrirCiclo(projeto: string, entrada: z.input<typeof Abertura>): Promise<Resposta> {
   const d = Abertura.safeParse(entrada)
   if (!d.success) return { erro: d.error.issues[0].message }
-  return chamar(projeto, 'abrir_ciclo', { p_projeto: projeto, p_prazo: d.data.prazo, p_limite: d.data.limite })
+  return chamar(projeto, 'abrir_ciclo', { p_projeto: projeto, p_prazo: d.data.prazo, p_limite: d.data.limite, p_historico: d.data.historico })
 }
 
 const Linhas = z
@@ -38,10 +39,10 @@ const Linhas = z
   .max(5000)
 export type LinhaAlterada = z.input<typeof Linhas>[number]
 
-export async function salvarOrcamento(projeto: string, versao: string, centro: string, linhas: LinhaAlterada[]): Promise<Resposta> {
+export async function salvarOrcamento(projeto: string, versao: string, centro: string, linhas: LinhaAlterada[], remover: string[]): Promise<Resposta> {
   const d = Linhas.safeParse(linhas)
   if (!d.success) return { erro: d.error.issues[0].message }
-  return chamar(projeto, 'salvar_orcamento', { p_versao: Id.parse(versao), p_centro: Centro.parse(centro), p_linhas: d.data })
+  return chamar(projeto, 'salvar_orcamento', { p_versao: Id.parse(versao), p_centro: Centro.parse(centro), p_linhas: d.data, p_remover: z.array(z.string().max(200)).max(5000).parse(remover) })
 }
 
 export async function submeterCentro(projeto: string, versao: string, centro: string): Promise<Resposta> {

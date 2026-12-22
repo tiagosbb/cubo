@@ -24,7 +24,7 @@ export async function gerarModelo(cadastro: Cadastro): Promise<Uint8Array> {
   return new Uint8Array(await pasta.xlsx.writeBuffer())
 }
 
-function estilizar(linha: ExcelJS.Row) {
+export function estilizar(linha: ExcelJS.Row) {
   linha.eachCell((c) => {
     c.font = { bold: true, color: { argb: 'FFFFFFFF' } }
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } }

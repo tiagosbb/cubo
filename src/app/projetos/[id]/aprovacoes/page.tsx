@@ -17,7 +17,7 @@ const FILTROS: { chave: string; nome: string; status?: Status[] }[] = [
 ]
 
 const EVENTOS: Record<string, string> = {
-  proposta: 'Gerou a proposta', valores: 'Alterou valores', justificativa: 'Justificou', submeter: 'Submeteu para revisão', devolver: 'Devolveu',
+  proposta: 'Abriu o ciclo', valores: 'Alterou valores', justificativa: 'Justificou', remover_conta: 'Desmarcou', submeter: 'Submeteu para revisão', devolver: 'Devolveu',
   aprovar: 'Aprovou', congelar: 'Aprovou e congelou a versão', reabrir: 'Reabriu a versão',
   justificar_desvio: 'Justificou um desvio', aceitar_desvio: 'Aceitou a justificativa', devolver_desvio: 'Devolveu a justificativa',
 }

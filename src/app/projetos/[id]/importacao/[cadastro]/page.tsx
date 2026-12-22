@@ -62,7 +62,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
               <Marca feita={!!carga} />
               <span>
                 {CADASTROS[c].titulo}
-                <small>{carga ? `Versão ${carga.versao} · ${contar(carga.linhas_validas, c)}` : 'Pendente'}</small>
+                <small>{carga ? `Versão ${carga.versao} · ${contar(carga.linhas_validas, c)}` : c === 'saldos' ? 'Opcional' : c === 'realizado' ? 'Durante o ano orçado' : 'Pendente'}</small>
               </span>
             </Link>
           ))}
