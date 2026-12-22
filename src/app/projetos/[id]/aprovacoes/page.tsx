@@ -4,7 +4,7 @@ import { Decisao } from '@/componentes/Decisao'
 import { historicoOrcamento, obterCiclo, obterProjeto, resumoOrcamento, versaoOriginal, type EventoOrcamento } from '@/lib/consultas'
 import { excede, exibir, paraCentavos, STATUS, variacao, type Status } from '@/lib/dominio/orcamento'
 import { formatarDataHora, SIGLA_UNIDADE } from '@/lib/dominio/projeto'
-import { exigirSessao } from '@/lib/supabase/servidor'
+import { exigirControle } from '@/lib/supabase/servidor'
 import { congelarVersao, revisarCentro } from '../elaboracao/acoes'
 
 export const metadata: Metadata = { title: 'Aprovações' }
@@ -17,7 +17,7 @@ const FILTROS: { chave: string; nome: string; status?: Status[] }[] = [
 ]
 
 const EVENTOS: Record<string, string> = {
-  proposta: 'Abriu o ciclo', valores: 'Alterou valores', justificativa: 'Justificou', remover_conta: 'Desmarcou', submeter: 'Submeteu para revisão', devolver: 'Devolveu',
+  proposta: 'Abriu o ciclo', valores: 'Alterou valores', justificativa: 'Justificou', remover_conta: 'Desmarcou', quadro: 'Informou o quadro de pessoal', folha: 'Valorizou a folha', submeter: 'Submeteu para revisão', devolver: 'Devolveu',
   aprovar: 'Aprovou', congelar: 'Aprovou e congelou a versão', reabrir: 'Reabriu a versão',
   justificar_desvio: 'Justificou um desvio', aceitar_desvio: 'Aceitou a justificativa', devolver_desvio: 'Devolveu a justificativa',
 }
@@ -27,7 +27,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ filtro?:
 export default async function Pagina({ params, searchParams }: Props) {
   const { id } = await params
   const { filtro: pedido, cc } = await searchParams
-  const { podeEditar, perfil } = await exigirSessao()
+  const { podeEditar, perfil } = await exigirControle(id)
   const projeto = await obterProjeto(id)
   const versao = versaoOriginal(projeto)
   const ciclo = await obterCiclo(versao.id)

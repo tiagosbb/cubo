@@ -7,7 +7,7 @@ import { saldo, TabelaRegistros } from '@/componentes/TabelaRegistros'
 import { cargaVigente, lerTudo, obterProjeto, resumoSaldos, TABELAS, type ResumoSaldo } from '@/lib/consultas'
 import { CADASTROS, ehCadastro, type Cadastro } from '@/lib/importacao/cadastros'
 import type { Registro } from '@/lib/importacao/validacao'
-import { criarCliente, exigirSessao } from '@/lib/supabase/servidor'
+import { criarCliente, exigirControle } from '@/lib/supabase/servidor'
 
 export const metadata: Metadata = { title: 'Importação' }
 
@@ -16,7 +16,7 @@ const LINHAS_VISIVEIS = 300
 export default async function Pagina({ params }: { params: Promise<{ id: string; cadastro: string }> }) {
   const { id, cadastro } = await params
   if (!ehCadastro(cadastro)) notFound()
-  const { podeEditar } = await exigirSessao()
+  const { podeEditar } = await exigirControle(id)
   const projeto = await obterProjeto(id)
   const vigentes = await Promise.all((Object.keys(CADASTROS) as Cadastro[]).map(async (c) => [c, await cargaVigente(id, c)] as const))
   const vigente = vigentes.find(([c]) => c === cadastro)?.[1]
@@ -62,7 +62,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string;
               <Marca feita={!!carga} />
               <span>
                 {CADASTROS[c].titulo}
-                <small>{carga ? `Versão ${carga.versao} · ${contar(carga.linhas_validas, c)}` : c === 'saldos' ? 'Opcional' : c === 'realizado' ? 'Durante o ano orçado' : 'Pendente'}</small>
+                <small>{carga ? `Versão ${carga.versao} · ${contar(carga.linhas_validas, c)}` : c === 'saldos' || c === 'cargos' ? 'Opcional' : c === 'realizado' ? 'Durante o ano orçado' : 'Pendente'}</small>
               </span>
             </Link>
           ))}

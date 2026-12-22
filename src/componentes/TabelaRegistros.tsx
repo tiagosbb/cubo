@@ -1,6 +1,6 @@
 import { formatarData } from '@/lib/dominio/projeto'
 import type { Cadastro } from '@/lib/importacao/cadastros'
-import type { Centro, Conta, Registro, Saldo, Unidade } from '@/lib/importacao/validacao'
+import type { Cargo, Centro, Conta, Registro, Saldo, Unidade } from '@/lib/importacao/validacao'
 
 const NOMES: Record<string, string> = {
   devedora: 'Devedora', credora: 'Credora', ativo: 'Ativo', passivo: 'Passivo', pl: 'PL', receita: 'Receita', custo: 'Custo', despesa: 'Despesa',
@@ -52,6 +52,10 @@ const COLUNAS: Record<Cadastro, Coluna[]> = {
     { titulo: 'CCs rateados', valor: (u: Unidade) => u.ccs_rateados.join(', ') || '—' },
     { titulo: 'Critério', valor: (u: Unidade) => nome(u.criterio_rateio) },
     { titulo: 'Responsável', valor: (u: Unidade) => u.responsavel ?? '—' },
+  ]) as Coluna[],
+  cargos: ([
+    { titulo: 'Código', valor: (c: Cargo) => <span className="mono">{c.codigo}</span> },
+    { titulo: 'Cargo', valor: (c: Cargo) => c.nome },
   ]) as Coluna[],
   saldos: SALDOS,
   realizado: SALDOS,

@@ -1,10 +1,11 @@
 import Link from 'next/link'
 import { sair } from '@/app/acoes'
+import type { Perfil } from '@/lib/supabase/servidor'
 import { Menu } from './Menu'
 
-type Props = { email: string; organizacao: string; projetoId?: string; topo?: React.ReactNode; children: React.ReactNode }
+type Props = { email: string; organizacao: string; perfil: Perfil | null; projetoId?: string; topo?: React.ReactNode; children: React.ReactNode }
 
-export function Casca({ email, organizacao, projetoId, topo, children }: Props) {
+export function Casca({ email, organizacao, perfil, projetoId, topo, children }: Props) {
   return (
     <div className="casca">
       <div className="lateral">
@@ -16,7 +17,7 @@ export function Casca({ email, organizacao, projetoId, topo, children }: Props) 
             <small>Módulo de Orçamento</small>
           </span>
         </Link>
-        <Menu projetoId={projetoId} />
+        <Menu projetoId={projetoId} perfil={perfil} />
         <div className="usuario">
           {organizacao}
           <small>{email}</small>

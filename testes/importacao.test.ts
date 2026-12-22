@@ -131,6 +131,14 @@ E;Novo;;2;`, ctx)
   })
 })
 
+describe('cargos', () => {
+  it('usa o nome como código quando a planilha não traz código, e aponta repetidos', async () => {
+    const r = await importar('cargos', 'Função;Cod Cargo\nAnalista;101\nEstagiário;\nCoordenador;101')
+    expect(r.registros).toEqual([{ codigo: '101', nome: 'Analista' }, { codigo: 'Estagiário', nome: 'Estagiário' }])
+    expect(problemas(r)).toMatch(/duplicado/)
+  })
+})
+
 describe('saldos por centro de custo', () => {
   const conta = (codigo: string, saldo_corrente: string | null, natureza: 'devedora' | 'credora' = 'devedora', analitica = true) =>
     ({ codigo, saldo_corrente, natureza, analitica, grupo: natureza === 'devedora' ? 'despesa' : 'receita' })
